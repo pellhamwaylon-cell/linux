@@ -61,7 +61,6 @@ jobs:
 
       - name: Build TinyEMU (riscvemu64-wasm)
         if: steps.sel.outputs.engine == 'both' || steps.sel.outputs.engine == 'tinyemu'
-        continue-on-error: true
         run: |
           set -e
           WORK="$RUNNER_TEMP/tinyemu-build"
@@ -70,9 +69,15 @@ jobs:
           curl -fsSL https://bellard.org/tinyemu/tinyemu-2019-12-21.tar.gz -o tinyemu.tar.gz
           tar -xzf tinyemu.tar.gz
           cd tinyemu-2019-12-21
-          make -f Makefile.js js/riscvemu64-wasm.js || make -f Makefile.js
-          cp -f js/riscvemu64-wasm.js "${{ github.workspace }}/web/tinyemu/" || true
-          cp -f js/riscvemu64-wasm.wasm "${{ github.workspace }}/web/tinyemu/" || true
+
+          # Patch legacy Emscripten flags for 3.1.51
+          sed -i 's/-s BINARYEN_TRAP_MODE=clamp//g' Makefile.js
+          sed -i 's/EXTRA_EXPORTED_RUNTIME_METHODS/EXPORTED_RUNTIME_METHODS/g' Makefile.js
+
+          make -f Makefile.js js/riscvemu64-wasm.js
+          cp -f js/riscvemu64-wasm.js "${{ github.workspace }}/web/tinyemu/"
+          cp -f js/riscvemu64-wasm.wasm "${{ github.workspace }}/web/tinyemu/"
+          ls -lh "${{ github.workspace }}/web/tinyemu/"
 
       # -------- Generate engine-manifest.json --------
       - name: Write engine manifest

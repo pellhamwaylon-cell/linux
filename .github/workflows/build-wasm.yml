@@ -70,8 +70,13 @@ jobs:
           tar -xzf tinyemu.tar.gz
           cd tinyemu-2019-12-21
 
-          # Patch legacy Emscripten flags for 3.1.51 and enable clear abort assertions
-          sed -i 's/-s BINARYEN_TRAP_MODE=clamp/-s ASSERTIONS=1/g' Makefile.js
+          # Log vm_start signature & body so we can verify exact C args/requirements
+          echo "=== jsemu.c vm_start ==="
+          grep -n -A 45 "void vm_start" jsemu.c || true
+          echo "========================"
+
+          # Patch legacy Emscripten flags for 3.1.51 + keep function names & full assertions
+          sed -i 's/-s BINARYEN_TRAP_MODE=clamp/-s ASSERTIONS=2 --profiling-funcs -g1/g' Makefile.js
           sed -i 's/EXTRA_EXPORTED_RUNTIME_METHODS/EXPORTED_RUNTIME_METHODS/g' Makefile.js
 
           make -f Makefile.js js/riscvemu64-wasm.js

@@ -18,6 +18,7 @@
   .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; }
   .pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel-2); color: var(--muted); font-family: var(--mono); }
   .pill.ok { color: var(--ok); border-color: rgba(52,211,153,.35); }
+  .pill.warn { color: var(--warn); border-color: rgba(251,191,36,.35); }
   .toolbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
   button, .btn, select { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px; font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
   button:hover, .btn:hover, select:hover { border-color: var(--accent); color: #fff; }
@@ -69,10 +70,14 @@
 <header>
   <div class="brand">
     <span>RV64 Wasm VM Studio</span>
-    <span id="wasmBadge" class="pill">Wasm: checking…</span>
+    <span id="wasmBadge" class="pill">Engine: checking…</span>
     <span id="vmStateBadge" class="pill">STOPPED</span>
   </div>
   <div class="toolbar">
+    <select id="engineSel" title="Switch VM Engine">
+      <option value="rv64-core">Engine: rv64-core (Rust)</option>
+      <option value="tinyemu">Engine: TinyEMU (C/Wasm)</option>
+    </select>
     <button class="primary" id="btnBoot">Boot VM</button>
     <button id="btnReset">Reset</button>
     <button id="btnExportSave">Export Save</button>
@@ -182,7 +187,7 @@
       <div id="terminal"></div>
       <div class="term-input-row">
         <span id="promptLabel" style="color:var(--ok);">rv64:/$</span>
-        <input type="text" id="termInput" placeholder="Commands: help, ls, cd, mkdir, touch, cat, echo ... > f, rm, iso, disk, boot, reset, status, clear" autocomplete="off" />
+        <input type="text" id="termInput" placeholder="Commands: help, engine, ls, cd, mkdir, touch, cat, echo ... > f, rm, iso, disk, boot, reset, status, clear" autocomplete="off" />
       </div>
     </div>
   </section>
@@ -213,13 +218,17 @@
 </main>
 
 <div class="status-bar">
-  <span id="statusLeft">Ready • Live Visual Monitor + Sparse IndexedDB OS Disk + VFS</span>
+  <span id="statusLeft">Ready • Dual Engine Swapper + Sparse IndexedDB OS Disk + VFS</span>
   <span id="statusRight">Cycles: 0 | PC: 0x80000000</span>
 </div>
 
 <script type="module">
-const PREFS_KEY = "rv64_wasm_vm_prefs_v4";
-const defaultPrefs = { ramMb: 64, vramMb: 64, cpuPct: 60, diskSizeMb: 16384, wssUrl: "", activeIsoId: null, cwd: "/" };
+const PREFS_KEY = "rv64_wasm_vm_prefs_v5";
+const defaultPrefs = {
+  engine: "rv64-core",
+  ramMb: 64, vramMb: 64, cpuPct: 60, diskSizeMb: 16384,
+  wssUrl: "", activeIsoId: null, cwd: "/"
+};
 let prefs = { ...defaultPrefs, ...JSON.parse(localStorage.getItem(PREFS_KEY) || "{}") };
 const savePrefs = () => localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
 
@@ -266,19 +275,17 @@ async function refreshDiskStats() {
 }
 
 /* ---------------- Visual Monitor Compositor ---------------- */
-const canvas = document.getElementById("vmScreen");
-const ctx = canvas.getContext("2d");
-const fbCanvas = document.createElement("canvas");
-const fbCtx = fbCanvas.getContext("2d");
+const canvas = document.getElementById("vmScreen"), ctx = canvas.getContext("2d");
+const fbCanvas = document.createElement("canvas"), fbCtx = fbCanvas.getContext("2d");
 
-let wasmMod = null, vmInstance = null, rafId = null, vmRunning = false, simCycles = 0;
+let manifest = { rv64_core: false, tinyemu: false };
+let wasmMod = null, vmInstance = null, tinyemuReady = false;
+let rafId = null, vmRunning = false, simCycles = 0;
 let fbFrames = 0, lastFpsTime = performance.now(), activeIsoName = "";
 const consoleLines = [];
 
 function pushScreenLine(line) {
-  for (const part of String(line).split("\n")) {
-    consoleLines.push(part);
-  }
+  for (const part of String(line).split("\n")) consoleLines.push(part);
   while (consoleLines.length > 18) consoleLines.shift();
 }
 
@@ -286,8 +293,7 @@ function renderVisualMonitor() {
   const W = canvas.width, H = canvas.height;
   ctx.clearRect(0, 0, W, H);
 
-  // 1. Draw live Wasm framebuffer background (gradient + waveform + register strip)
-  if (wasmMod && vmInstance) {
+  if (prefs.engine === "rv64-core" && wasmMod && vmInstance) {
     const fw = vmInstance.fb_width(), fh = vmInstance.fb_height();
     if (fbCanvas.width !== fw || fbCanvas.height !== fh) { fbCanvas.width = fw; fbCanvas.height = fh; }
     const rgba = vmInstance.read_framebuffer();
@@ -297,58 +303,43 @@ function renderVisualMonitor() {
     ctx.drawImage(fbCanvas, 0, 0, W, H);
   } else {
     const g = ctx.createLinearGradient(0, 0, 0, H);
-    g.addColorStop(0, "#0a101c"); g.addColorStop(1, "#0d2538");
+    g.addColorStop(0, prefs.engine === "tinyemu" ? "#111624" : "#0a101c");
+    g.addColorStop(1, prefs.engine === "tinyemu" ? "#18312e" : "#0d2538");
     ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
   }
 
-  // 2. Top HUD header bar
-  ctx.fillStyle = "rgba(8, 12, 20, 0.72)";
-  ctx.fillRect(0, 0, W, 56);
-  ctx.fillStyle = "#38bdf8";
-  ctx.fillRect(0, 56, W, 1);
+  ctx.fillStyle = "rgba(8, 12, 20, 0.72)"; ctx.fillRect(0, 0, W, 56);
+  ctx.fillStyle = prefs.engine === "tinyemu" ? "#34d399" : "#38bdf8"; ctx.fillRect(0, 56, W, 1);
 
-  ctx.fillStyle = "#e6edf7";
-  ctx.font = "bold 18px ui-monospace, SFMono-Regular, monospace";
-  ctx.fillText("RV64 // WASM LINUX STUDIO", 20, 26);
+  ctx.fillStyle = "#e6edf7"; ctx.font = "bold 17px ui-monospace, SFMono-Regular, monospace";
+  ctx.fillText(`RV64 // ENGINE: ${prefs.engine.toUpperCase()}`, 20, 26);
 
-  ctx.fillStyle = vmRunning ? "#34d399" : "#fbbf24";
-  ctx.font = "bold 12px ui-monospace, SFMono-Regular, monospace";
+  ctx.fillStyle = vmRunning ? "#34d399" : "#fbbf24"; ctx.font = "bold 12px ui-monospace, SFMono-Regular, monospace";
   ctx.fillText(vmRunning ? "● ONLINE" : "● STANDBY", W - 102, 25);
 
   const diskLabel = prefs.diskSizeMb >= 1024 ? `${(prefs.diskSizeMb / 1024).toFixed(1).replace(/\.0$/, "")} GB` : `${prefs.diskSizeMb} MB`;
-  const pcStr = vmInstance ? vmInstance.pc_hex() : "0x80000000";
-  const cycStr = vmInstance ? Number(simCycles).toLocaleString() : simCycles.toLocaleString();
-  ctx.fillStyle = "#94a3b8";
-  ctx.font = "12px ui-monospace, SFMono-Regular, monospace";
-  ctx.fillText(`IMG: ${activeIsoName || "none"}  |  RAM: ${prefs.ramMb}MB  |  DISK: ${diskLabel}  |  PC: ${pcStr}  |  CYC: ${cycStr}`, 20, 46);
+  const pcStr = (prefs.engine === "rv64-core" && vmInstance) ? vmInstance.pc_hex() : "0x80000000";
+  ctx.fillStyle = "#94a3b8"; ctx.font = "12px ui-monospace, SFMono-Regular, monospace";
+  ctx.fillText(`IMG: ${activeIsoName || "none"}  |  RAM: ${prefs.ramMb}MB  |  DISK: ${diskLabel}  |  PC: ${pcStr}  |  CYC: ${simCycles.toLocaleString()}`, 20, 46);
 
-  // 3. Live terminal mirror panel inside the monitor
-  ctx.fillStyle = "rgba(5, 8, 14, 0.68)";
-  ctx.fillRect(20, 76, W - 40, H - 122);
-  ctx.strokeStyle = "rgba(56, 189, 248, 0.28)";
-  ctx.strokeRect(20, 76, W - 40, H - 122);
+  ctx.fillStyle = "rgba(5, 8, 14, 0.68)"; ctx.fillRect(20, 76, W - 40, H - 122);
+  ctx.strokeStyle = "rgba(56, 189, 248, 0.28)"; ctx.strokeRect(20, 76, W - 40, H - 122);
 
   ctx.font = "13px ui-monospace, SFMono-Regular, monospace";
-  const maxLines = 15;
-  const visible = consoleLines.slice(-maxLines);
+  const visible = consoleLines.slice(-15);
   visible.forEach((line, idx) => {
     const text = line.length > 86 ? line.slice(0, 85) + "…" : line;
-    ctx.fillStyle = text.startsWith("rv64:") ? "#34d399" : (text.startsWith("[sys]") || text.startsWith("[rv64-core]") ? "#38bdf8" : "#dce7f5");
+    ctx.fillStyle = text.startsWith("rv64:") ? "#34d399" : (text.startsWith("[") ? "#38bdf8" : "#dce7f5");
     ctx.fillText(text, 32, 98 + idx * 19);
   });
 
-  // Blinking cursor
-  const blink = Math.floor(performance.now() / 500) % 2 === 0;
-  if (blink) {
-    const cy = 98 + visible.length * 19;
+  if (Math.floor(performance.now() / 500) % 2 === 0) {
     ctx.fillStyle = "#34d399";
-    ctx.fillText(`rv64:${prefs.cwd}$ █`, 32, Math.min(cy, H - 56));
+    ctx.fillText(`rv64:${prefs.cwd}$ █`, 32, Math.min(98 + visible.length * 19, H - 56));
   }
 
-  // Footer label for the Wasm register strip
-  ctx.fillStyle = "#8b9bb4";
-  ctx.font = "10px ui-monospace, SFMono-Regular, monospace";
-  ctx.fillText("LIVE RV64 REGISTER ACTIVITY (WASM FB)", 20, H - 34);
+  ctx.fillStyle = "#8b9bb4"; ctx.font = "10px ui-monospace, SFMono-Regular, monospace";
+  ctx.fillText(prefs.engine === "tinyemu" ? "TINYEMU C/WASM BACKEND SLOT" : "LIVE RV64 REGISTER ACTIVITY (WASM FB)", 20, H - 34);
 
   fbFrames++;
   const now = performance.now();
@@ -358,27 +349,66 @@ function renderVisualMonitor() {
   }
 }
 
-async function tryLoadWasm() {
+/* ---------------- Dual Engine Loader & Swapper ---------------- */
+async function loadEngineManifest() {
+  try {
+    const r = await fetch("./engine-manifest.json?t=" + Date.now());
+    if (r.ok) manifest = await r.json();
+  } catch {}
+}
+
+async function loadActiveEngine() {
+  resetVm(true);
   const badge = document.getElementById("wasmBadge");
+  badge.classList.remove("ok", "warn");
+
+  if (prefs.engine === "tinyemu") {
+    try {
+      const check = await fetch("./tinyemu/riscvemu64-wasm.js", { method: "HEAD" });
+      if (!check.ok) throw new Error("TinyEMU artifact missing");
+      if (!document.getElementById("temuScript")) {
+        await new Promise((resolve, reject) => {
+          const s = document.createElement("script");
+          s.id = "temuScript";
+          s.src = "./tinyemu/riscvemu64-wasm.js";
+          s.onload = resolve;
+          s.onerror = reject;
+          document.head.appendChild(s);
+        });
+      }
+      tinyemuReady = true;
+      badge.textContent = "TinyEMU: LOADED"; badge.classList.add("ok");
+      termLog("[engine] Switched to TinyEMU (riscvemu64-wasm).");
+    } catch {
+      tinyemuReady = false;
+      badge.textContent = "TinyEMU: NOT BUILT"; badge.classList.add("warn");
+      termLog("[engine] TinyEMU artifact not found at ./tinyemu/riscvemu64-wasm.js.");
+      termLog("[engine] Run Actions → Build RV64 Wasm VM → choose 'tinyemu' or 'both'.");
+    }
+    renderVisualMonitor();
+    return;
+  }
+
+  // rv64-core (Handmade Rust Wasm)
   try {
     const mod = await import("./pkg/rv64_core.js");
     await mod.default();
     wasmMod = mod;
-    badge.textContent = "Wasm: LOADED"; badge.classList.add("ok");
-    termLog("[sys] Loaded compiled rv64_core.wasm successfully.");
+    const cfg = new wasmMod.VmConfig(prefs.ramMb, prefs.vramMb, prefs.cpuPct);
+    vmInstance = new wasmMod.Rv64Vm(cfg);
+    badge.textContent = "rv64-core: LOADED"; badge.classList.add("ok");
+    termLog("[engine] Switched to handmade rv64-core.wasm (Rust).");
   } catch {
-    badge.textContent = "Wasm: JS Fallback";
-    termLog("[sys] ./pkg/rv64_core.js not built yet — push to GitHub to trigger Actions build.");
+    wasmMod = null; vmInstance = null;
+    badge.textContent = "rv64-core: JS Fallback"; badge.classList.add("warn");
+    termLog("[engine] ./pkg/rv64_core.js not built yet — run GitHub Actions.");
   }
+  renderVisualMonitor();
 }
 
+/* ---------------- Terminal & VFS ---------------- */
 const termEl = document.getElementById("terminal"), termInput = document.getElementById("termInput");
-const termLog = (m) => {
-  termEl.textContent += m + "\n";
-  termEl.scrollTop = termEl.scrollHeight;
-  pushScreenLine(m);
-  renderVisualMonitor();
-};
+const termLog = (m) => { termEl.textContent += m + "\n"; termEl.scrollTop = termEl.scrollHeight; pushScreenLine(m); renderVisualMonitor(); };
 const updatePrompt = () => { document.getElementById("promptLabel").textContent = `rv64:${prefs.cwd}$`; };
 
 function normPath(p) { const s = []; for (const x of p.split("/").filter(Boolean)) { if (x === ".") continue; if (x === "..") s.pop(); else s.push(x); } return "/" + s.join("/"); }
@@ -389,7 +419,7 @@ async function ensureSeedVfs() {
   if (!(await idbGet("vfs", "/"))) {
     await idbPut("vfs", { path: "/", type: "dir", parent: null, name: "/", updatedAt: Date.now() });
     await idbPut("vfs", { path: "/home", type: "dir", parent: "/", name: "home", updatedAt: Date.now() });
-    await idbPut("vfs", { path: "/home/README.txt", type: "file", parent: "/home", name: "README.txt", mime: "text/plain", data: "RV64 Wasm VM Studio\nUpload Alpine riscv64 files on the left.\n", size: 59, updatedAt: Date.now() });
+    await idbPut("vfs", { path: "/home/README.txt", type: "file", parent: "/home", name: "README.txt", mime: "text/plain", data: "RV64 Wasm VM Studio\nSwitch between rv64-core and TinyEMU in the header.\n", size: 70, updatedAt: Date.now() });
   }
 }
 async function listDir(d) { return (await idbGetAll("vfs")).filter((e) => e.parent === d).sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === "dir" ? -1 : 1)); }
@@ -425,6 +455,7 @@ document.getElementById("btnEditorDownload").onclick = async () => {
   triggerDownload(e.data instanceof Blob ? e.data : new Blob([e.data || ""], { type: e.mime || "application/octet-stream" }), e.name);
 };
 
+/* ---------------- ISO Vault ---------------- */
 async function handleIsoFile(file) {
   const id = `iso_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
   const hdr = new Uint8Array(await file.slice(0, Math.min(file.size, 0x8100)).arrayBuffer());
@@ -449,6 +480,7 @@ async function renderIsos() {
   }
 }
 
+/* ---------------- Boot / Reset ---------------- */
 async function bootVm() {
   const activeIso = prefs.activeIsoId ? await idbGet("isos", prefs.activeIsoId) : null;
   activeIsoName = activeIso ? activeIso.name : "";
@@ -457,7 +489,11 @@ async function bootVm() {
   document.getElementById("vmStateBadge").textContent = "RUNNING";
   document.getElementById("vmStateBadge").classList.add("ok");
 
-  if (wasmMod) {
+  if (prefs.engine === "tinyemu") {
+    termLog(tinyemuReady
+      ? `[tinyemu] Engine loaded. Attach a TinyEMU .cfg + kernel/rootfs pair to boot directly.`
+      : `[tinyemu] Build TinyEMU first via Actions → Run workflow → engine: tinyemu (or both).`);
+  } else if (wasmMod) {
     const cfg = new wasmMod.VmConfig(prefs.ramMb, prefs.vramMb, prefs.cpuPct);
     vmInstance = new wasmMod.Rv64Vm(cfg);
     if (activeIso) {
@@ -469,20 +505,20 @@ async function bootVm() {
     }
     termLog(vmInstance.start());
   } else {
-    termLog(`[js-fallback] Running live visual stub (build Wasm via GitHub Actions).`);
+    termLog(`[js-fallback] Running stub (build Wasm via GitHub Actions).`);
   }
 
   function frame() {
     if (!vmRunning) return;
     const budget = Math.floor(prefs.cpuPct * 300);
-    if (wasmMod && vmInstance) {
+    if (prefs.engine === "rv64-core" && wasmMod && vmInstance) {
       simCycles = vmInstance.step_batch(budget);
       const tx = vmInstance.drain_uart_tx();
       if (tx) termLog(tx.replace(/\n$/, ""));
       document.getElementById("statusRight").textContent = `Cycles: ${simCycles.toLocaleString()} | PC: ${vmInstance.pc_hex()}`;
     } else {
       simCycles += budget;
-      document.getElementById("statusRight").textContent = `Cycles: ${simCycles.toLocaleString()} | PC: 0x80000000`;
+      document.getElementById("statusRight").textContent = `Cycles: ${simCycles.toLocaleString()} | Engine: ${prefs.engine}`;
     }
     renderVisualMonitor();
     rafId = requestAnimationFrame(frame);
@@ -491,17 +527,18 @@ async function bootVm() {
   rafId = requestAnimationFrame(frame);
 }
 
-function resetVm() {
+function resetVm(silent = false) {
   vmRunning = false; simCycles = 0;
   if (rafId) cancelAnimationFrame(rafId);
   if (vmInstance) vmInstance.reset();
   document.getElementById("vmStateBadge").textContent = "STOPPED";
   document.getElementById("vmStateBadge").classList.remove("ok");
   document.getElementById("statusRight").textContent = `Cycles: 0 | PC: 0x80000000`;
-  termLog("[sys] VM reset.");
+  if (!silent) termLog("[sys] VM reset.");
   renderVisualMonitor();
 }
 
+/* ---------------- Save Export / Import ---------------- */
 const blobToBase64 = (b) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result.split(",")[1]); r.onerror = () => rej(r.error); r.readAsDataURL(b); });
 const base64ToBlob = (b64, t = "application/octet-stream") => { const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new Blob([u], { type: t }); };
 
@@ -510,7 +547,7 @@ async function exportSave() {
   const vfs = []; for (const x of await idbGetAll("vfs")) vfs.push(x.data instanceof Blob ? { ...x, data: await blobToBase64(x.data), isBase64: true } : x);
   const isos = []; for (const x of await idbGetAll("isos")) isos.push((incIso && x.blob instanceof Blob) ? { ...x, blobBase64: await blobToBase64(x.blob), blob: undefined } : { ...x, blob: undefined });
   const disk = (await idbGetAll("os_disk_blocks")).map((b) => ({ lba: b.lba, data: Array.from(b.data), updatedAt: b.updatedAt }));
-  const blob = new Blob([JSON.stringify({ schema: "rv64_wasm_vm_save_v4", exportedAt: new Date().toISOString(), prefs, vfs, isos, os_disk_blocks: disk })], { type: "application/json" });
+  const blob = new Blob([JSON.stringify({ schema: "rv64_wasm_vm_save_v5", exportedAt: new Date().toISOString(), prefs, vfs, isos, os_disk_blocks: disk })], { type: "application/json" });
   triggerDownload(blob, `rv64-vm-save-${Date.now()}.json`);
   termLog(`[save] Exported (${formatBytes(blob.size)})`);
 }
@@ -524,12 +561,20 @@ async function importSave(file) {
   termLog(`[save] Imported "${file.name}".`); renderVfs(); renderIsos(); refreshDiskStats(); updateStorageEstimate();
 }
 
+/* ---------------- Commands ---------------- */
 async function runCommand(raw) {
   const line = raw.trim(); if (!line) return;
   termLog(`rv64:${prefs.cwd}$ ${line}`);
   const [cmd, ...args] = line.split(/\s+/);
   switch (cmd) {
-    case "help": termLog("help, ls, cd, pwd, mkdir, touch, cat, echo ... > f, rm, iso, disk, boot, reset, status, clear"); break;
+    case "help": termLog("help, engine [rv64-core|tinyemu], ls, cd, pwd, mkdir, touch, cat, echo ... > f, rm, iso, disk, boot, reset, status, clear"); break;
+    case "engine":
+      if (args[0] === "rv64-core" || args[0] === "tinyemu") {
+        prefs.engine = args[0]; savePrefs(); syncSliders(); await loadActiveEngine();
+      } else {
+        termLog(`active=${prefs.engine} | manifest=${JSON.stringify(manifest)}`);
+      }
+      break;
     case "pwd": termLog(prefs.cwd); break;
     case "ls": { const items = await listDir(args[0] ? joinPath(prefs.cwd, args[0]) : prefs.cwd); termLog(items.length ? items.map((i) => (i.type === "dir" ? i.name + "/" : i.name)).join("  ") : "(empty)"); break; }
     case "cd": { const t = args[0] ? joinPath(prefs.cwd, args[0]) : "/"; const n = await idbGet("vfs", t); if (!n || n.type !== "dir") termLog(`cd: not a dir: ${t}`); else { prefs.cwd = t; savePrefs(); renderVfs(); } break; }
@@ -542,12 +587,13 @@ async function runCommand(raw) {
     case "disk": termLog(`OS Disk: ${prefs.diskSizeMb} MB | Blocks: ${await idbCount("os_disk_blocks")}`); break;
     case "boot": await bootVm(); break;
     case "reset": resetVm(); break;
-    case "status": termLog(vmInstance ? vmInstance.status_json() : JSON.stringify({ running: vmRunning, cycles: simCycles })); break;
+    case "status": termLog(JSON.stringify({ engine: prefs.engine, manifest, running: vmRunning, cycles: simCycles })); break;
     case "clear": termEl.textContent = ""; consoleLines.length = 0; renderVisualMonitor(); break;
     default: termLog(`unknown command: ${cmd}`);
   }
 }
 
+/* ---------------- Utilities & Wiring ---------------- */
 function formatBytes(n) { if (!n) return "0 B"; const u = ["B","KB","MB","GB","TB"], i = Math.min(Math.floor(Math.log(n)/Math.log(1024)), 4); return (n/Math.pow(1024,i)).toFixed(i===0?0:1)+" "+u[i]; }
 function triggerDownload(blob, fn) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = fn; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1500); }
 async function updateStorageEstimate() {
@@ -564,6 +610,7 @@ async function updateStorageEstimate() {
   }
 }
 function syncSliders() {
+  document.getElementById("engineSel").value = prefs.engine;
   document.getElementById("rngRam").value = prefs.ramMb; document.getElementById("lblRam").textContent = `${prefs.ramMb} MB`;
   document.getElementById("rngVram").value = prefs.vramMb; document.getElementById("lblVram").textContent = `${prefs.vramMb} MB`;
   document.getElementById("rngCpu").value = prefs.cpuPct; document.getElementById("lblCpu").textContent = `${prefs.cpuPct}%`;
@@ -571,6 +618,10 @@ function syncSliders() {
   document.getElementById("wssUrl").value = prefs.wssUrl || "";
 }
 
+document.getElementById("engineSel").onchange = async (e) => {
+  prefs.engine = e.target.value; savePrefs();
+  await loadActiveEngine();
+};
 document.getElementById("rngRam").oninput = (e) => { prefs.ramMb = +e.target.value; syncSliders(); savePrefs(); renderVisualMonitor(); };
 document.getElementById("rngVram").oninput = (e) => { prefs.vramMb = +e.target.value; syncSliders(); savePrefs(); renderVisualMonitor(); };
 document.getElementById("rngCpu").oninput = (e) => { prefs.cpuPct = +e.target.value; syncSliders(); savePrefs(); renderVisualMonitor(); };
@@ -589,7 +640,7 @@ document.getElementById("btnCustomDisk").onclick = () => {
   OsDisk.format(Math.round(gb * 1024));
 };
 document.getElementById("btnPersistStorage").onclick = async () => {
-  if (!navigator.storage?.persist) return termLog("[storage] persist() not supported in this browser.");
+  if (!navigator.storage?.persist) return termLog("[storage] persist() not supported.");
   const granted = await navigator.storage.persist();
   termLog(granted ? "[storage] Persistent storage LOCKED." : "[storage] Browser declined auto-lock.");
   updateStorageEstimate();
@@ -613,7 +664,7 @@ dz.ondragover = (e) => { e.preventDefault(); dz.classList.add("drag"); }; dz.ond
 dz.ondrop = (e) => { e.preventDefault(); dz.classList.remove("drag"); e.dataTransfer.files[0] && handleIsoFile(e.dataTransfer.files[0]); };
 
 document.getElementById("btnBoot").onclick = bootVm;
-document.getElementById("btnReset").onclick = resetVm;
+document.getElementById("btnReset").onclick = () => resetVm(false);
 document.getElementById("btnClearTerm").onclick = () => { termEl.textContent = ""; consoleLines.length = 0; renderVisualMonitor(); };
 document.getElementById("btnExportSave").onclick = exportSave;
 document.getElementById("importSaveInput").onchange = (e) => { e.target.files[0] && importSave(e.target.files[0]); e.target.value = ""; };
@@ -630,10 +681,9 @@ document.getElementById("vfsUploadInput").onchange = async (e) => {
 termInput.onkeydown = async (e) => { if (e.key === "Enter") { const v = termInput.value; termInput.value = ""; await runCommand(v); } };
 
 (async () => {
-  syncSliders(); await openDb(); await ensureSeedVfs(); await renderIsos(); await renderVfs(); await refreshDiskStats(); await updateStorageEstimate(); await tryLoadWasm();
-  if (wasmMod) { const c = new wasmMod.VmConfig(prefs.ramMb, prefs.vramMb, prefs.cpuPct); vmInstance = new wasmMod.Rv64Vm(c); }
-  termLog("[ready] RV64 Wasm VM Studio initialized.");
-  renderVisualMonitor();
+  syncSliders(); await openDb(); await ensureSeedVfs(); await renderIsos(); await renderVfs();
+  await refreshDiskStats(); await updateStorageEstimate(); await loadEngineManifest(); await loadActiveEngine();
+  termLog("[ready] Dual-engine studio online. Type 'engine' to inspect available backends.");
 })();
 </script>
 </body>

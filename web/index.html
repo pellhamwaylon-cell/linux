@@ -4,127 +4,64 @@
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1.0" />
 <title>RV64 Wasm VM Studio</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'><text y='14' font-size='14'>🖥️</text></svg>">
 <style>
   :root {
-    --bg: #0b0e14;
-    --panel: #121722;
-    --panel-2: #181f2e;
-    --border: #263046;
-    --text: #e6edf7;
-    --muted: #8b9bb4;
-    --accent: #38bdf8;
-    --ok: #34d399;
-    --warn: #fbbf24;
-    --danger: #f87171;
+    --bg: #0b0e14; --panel: #121722; --panel-2: #181f2e; --border: #263046;
+    --text: #e6edf7; --muted: #8b9bb4; --accent: #38bdf8;
+    --ok: #34d399; --warn: #fbbf24; --danger: #f87171;
     --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
   }
   * { box-sizing: border-box; }
-  body {
-    margin: 0; font-family: system-ui, -apple-system, sans-serif;
-    background: var(--bg); color: var(--text); height: 100vh;
-    display: flex; flex-direction: column; overflow: hidden;
-  }
-  header {
-    display: flex; align-items: center; justify-content: space-between;
-    padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--border);
-    gap: 12px; flex-wrap: wrap;
-  }
-  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: .3px; }
-  .pill {
-    font-size: 11px; padding: 2px 8px; border-radius: 999px;
-    border: 1px solid var(--border); background: var(--panel-2); color: var(--muted);
-    font-family: var(--mono);
-  }
+  body { margin: 0; font-family: system-ui, -apple-system, sans-serif; background: var(--bg); color: var(--text); height: 100vh; display: flex; flex-direction: column; overflow: hidden; }
+  header { display: flex; align-items: center; justify-content: space-between; padding: 9px 14px; background: var(--panel); border-bottom: 1px solid var(--border); gap: 10px; flex-wrap: wrap; }
+  .brand { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 14px; }
+  .pill { font-size: 11px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); background: var(--panel-2); color: var(--muted); font-family: var(--mono); }
   .pill.ok { color: var(--ok); border-color: rgba(52,211,153,.35); }
-  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
-  button, .btn {
-    background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
-    border-radius: 6px; padding: 6px 11px; font-size: 12px; cursor: pointer;
-    transition: .12s; display: inline-flex; align-items: center; gap: 6px;
-  }
-  button:hover, .btn:hover { border-color: var(--accent); color: #fff; }
+  .toolbar { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  button, .btn, select { background: var(--panel-2); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 5px 10px; font-size: 12px; cursor: pointer; display: inline-flex; align-items: center; gap: 5px; }
+  button:hover, .btn:hover, select:hover { border-color: var(--accent); color: #fff; }
   button.primary { background: #0c4a6e; border-color: var(--accent); color: #e0f2fe; }
   button.danger { border-color: rgba(248,113,113,.45); color: var(--danger); }
-  main {
-    flex: 1; display: grid; grid-template-columns: 300px 1fr 340px;
-    min-height: 0;
-  }
-  @media (max-width: 1100px) {
-    main { grid-template-columns: 1fr; overflow: auto; }
-  }
-  .pane {
-    display: flex; flex-direction: column; min-height: 0;
-    border-right: 1px solid var(--border); background: var(--panel);
-  }
+  button.active { background: #1e3a5f; border-color: var(--accent); color: #fff; }
+  main { flex: 1; display: grid; grid-template-columns: 300px 1fr 320px; min-height: 0; }
+  @media (max-width: 1150px) { main { grid-template-columns: 1fr; overflow: auto; } }
+  .pane { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border); background: var(--panel); }
   .pane:last-child { border-right: none; }
-  .pane-head {
-    padding: 9px 12px; font-size: 12px; font-weight: 600; text-transform: uppercase;
-    letter-spacing: .6px; color: var(--muted); border-bottom: 1px solid var(--border);
-    display: flex; align-items: center; justify-content: space-between;
-  }
-  .pane-body { padding: 12px; overflow: auto; flex: 1; display: flex; flex-direction: column; gap: 12px; }
-  .card {
-    background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px;
-  }
-  .dropzone {
-    border: 1.5px dashed var(--border); border-radius: 8px; padding: 14px; text-align: center;
-    cursor: pointer; transition: .15s; font-size: 12px; color: var(--muted);
-  }
+  .pane-head { padding: 8px 12px; font-size: 11px; font-weight: 600; text-transform: uppercase; letter-spacing: .6px; color: var(--muted); border-bottom: 1px solid var(--border); display: flex; align-items: center; justify-content: space-between; gap: 6px; }
+  .pane-body { padding: 10px; overflow: auto; flex: 1; display: flex; flex-direction: column; gap: 10px; }
+  .card { background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px; }
+  .dropzone { border: 1.5px dashed var(--border); border-radius: 8px; padding: 12px; text-align: center; cursor: pointer; font-size: 12px; color: var(--muted); }
   .dropzone:hover, .dropzone.drag { border-color: var(--accent); background: rgba(56,189,248,.07); color: var(--text); }
-  .slider-row { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+  .slider-row { display: flex; flex-direction: column; gap: 3px; margin-bottom: 8px; }
   .slider-row label { display: flex; justify-content: space-between; font-size: 12px; }
   .slider-row input[type="range"] { width: 100%; accent-color: var(--accent); }
-  .iso-item {
-    display: flex; justify-content: space-between; align-items: center; gap: 6px;
-    padding: 7px 8px; border: 1px solid var(--border); border-radius: 6px;
-    background: var(--bg); font-size: 12px; margin-top: 6px;
-  }
+  .iso-item { display: flex; justify-content: space-between; align-items: center; gap: 6px; padding: 6px 8px; border: 1px solid var(--border); border-radius: 6px; background: var(--bg); font-size: 12px; margin-top: 5px; }
   .iso-item.active { border-color: var(--accent); }
-  .term-wrap {
-    flex: 1; display: flex; flex-direction: column; background: #070a0f; min-height: 300px;
-  }
-  #terminal {
-    flex: 1; padding: 12px; font-family: var(--mono); font-size: 13px; line-height: 1.45;
-    color: #d6e4f0; overflow-y: auto; white-space: pre-wrap; word-break: break-word;
-  }
-  .term-input-row {
-    display: flex; border-top: 1px solid var(--border); background: #0b1018; padding: 6px 10px; gap: 8px;
-    align-items: center; font-family: var(--mono); font-size: 13px;
-  }
-  #termInput {
-    flex: 1; background: transparent; border: none; color: #fff; outline: none;
-    font-family: var(--mono); font-size: 13px;
-  }
-  .vfs-path {
-    font-family: var(--mono); font-size: 12px; color: var(--accent);
-    background: var(--bg); padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border);
-    display: flex; justify-content: space-between; align-items: center;
-  }
+  .center-pane { display: flex; flex-direction: column; min-height: 0; background: #070a0f; }
+  .view-tabs { display: flex; gap: 4px; }
+  .view-tabs button { padding: 3px 9px; font-size: 11px; }
+  .monitor-stage { flex: 1.35; display: flex; align-items: center; justify-content: center; background: #05070b; position: relative; overflow: hidden; min-height: 220px; padding: 10px; border-bottom: 1px solid var(--border); }
+  #vmScreen { background: #000; border: 1px solid #2b3852; border-radius: 4px; width: 100%; height: 100%; max-width: 800px; max-height: 500px; object-fit: contain; image-rendering: pixelated; }
+  .monitor-overlay { position: absolute; bottom: 8px; right: 10px; display: flex; gap: 6px; background: rgba(11,14,20,.85); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; font-size: 11px; font-family: var(--mono); color: var(--muted); }
+  .term-wrap { flex: 1; display: flex; flex-direction: column; background: #070a0f; min-height: 170px; }
+  #terminal { flex: 1; padding: 10px 12px; font-family: var(--mono); font-size: 12.5px; line-height: 1.45; color: #d6e4f0; overflow-y: auto; white-space: pre-wrap; word-break: break-word; }
+  .term-input-row { display: flex; border-top: 1px solid var(--border); background: #0b1018; padding: 6px 10px; gap: 8px; align-items: center; font-family: var(--mono); font-size: 12.5px; }
+  #termInput { flex: 1; background: transparent; border: none; color: #fff; outline: none; font-family: var(--mono); font-size: 12.5px; }
+  .vfs-path { font-family: var(--mono); font-size: 12px; color: var(--accent); background: var(--bg); padding: 5px 8px; border-radius: 6px; border: 1px solid var(--border); display: flex; justify-content: space-between; align-items: center; }
   .vfs-list { display: flex; flex-direction: column; gap: 4px; }
-  .vfs-row {
-    display: flex; align-items: center; justify-content: space-between; gap: 6px;
-    padding: 6px 8px; border-radius: 6px; background: var(--bg); border: 1px solid transparent;
-    font-size: 12px; cursor: pointer;
-  }
+  .vfs-row { display: flex; align-items: center; justify-content: space-between; gap: 6px; padding: 5px 8px; border-radius: 6px; background: var(--bg); border: 1px solid transparent; font-size: 12px; cursor: pointer; }
   .vfs-row:hover { border-color: var(--border); }
   .vfs-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
-  textarea.editor {
-    width: 100%; min-height: 130px; background: #070a0f; color: #e6edf7;
-    border: 1px solid var(--border); border-radius: 6px; padding: 8px;
-    font-family: var(--mono); font-size: 12px; resize: vertical;
-  }
+  textarea.editor { width: 100%; min-height: 120px; background: #070a0f; color: #e6edf7; border: 1px solid var(--border); border-radius: 6px; padding: 8px; font-family: var(--mono); font-size: 12px; resize: vertical; }
   .tiny { font-size: 11px; color: var(--muted); }
   .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
-  input[type="text"] {
-    background: var(--bg); color: var(--text); border: 1px solid var(--border);
-    border-radius: 6px; padding: 5px 8px; font-size: 12px; outline: none;
-  }
+  input[type="text"] { background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 6px; padding: 5px 8px; font-size: 12px; outline: none; }
   input[type="text"]:focus { border-color: var(--accent); }
-  .status-bar {
-    padding: 5px 14px; font-size: 11px; font-family: var(--mono); color: var(--muted);
-    background: var(--panel); border-top: 1px solid var(--border);
-    display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px;
-  }
+  .disk-bar { height: 6px; background: var(--bg); border-radius: 999px; overflow: hidden; border: 1px solid var(--border); margin: 6px 0; }
+  .disk-fill { height: 100%; background: var(--accent); width: 0%; transition: width .2s; }
+  .status-bar { padding: 4px 14px; font-size: 11px; font-family: var(--mono); color: var(--muted); background: var(--panel); border-top: 1px solid var(--border); display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px; }
+  .hidden { display: none !important; }
 </style>
 </head>
 <body>
@@ -140,101 +77,113 @@
     <button id="btnReset">Reset</button>
     <button id="btnExportSave">Export Save</button>
     <label class="btn">Import Save <input type="file" id="importSaveInput" accept=".json" hidden /></label>
-    <label class="btn" title="Include raw ISO bytes in export?">
-      <input type="checkbox" id="chkIncludeIso" /> Include ISOs in Export
-    </label>
+    <label class="btn"><input type="checkbox" id="chkIncludeIso" /> Include ISOs</label>
   </div>
 </header>
 
 <main>
-  <!-- LEFT: ISO Uploader & Hardware Budget -->
   <section class="pane">
-    <div class="pane-head">
-      <span>Distro ISO & Hardware</span>
-      <span id="storageEst" class="tiny">IDB ready</span>
-    </div>
+    <div class="pane-head"><span>Images, OS Disk & Hardware</span><span id="storageEst" class="tiny">IDB ready</span></div>
     <div class="pane-body">
       <div class="dropzone" id="isoDropzone">
-        <strong>Drop .ISO / .IMG / .BIN</strong><br />
-        or click to upload a lightweight Linux distro<br />
+        <strong>Drop Kernel / RootFS / .ISO / .TAR.GZ</strong><br />
+        Upload Alpine <code>riscv64</code> files here<br />
         <span class="tiny">Saved persistently in IndexedDB</span>
-        <input type="file" id="isoFileInput" accept=".iso,.img,.bin,.elf" hidden />
+        <input type="file" id="isoFileInput" accept=".iso,.img,.bin,.elf,.gz,.tar,.cpio,.xz" hidden />
       </div>
 
       <div class="card">
-        <div class="tiny" style="margin-bottom:6px;font-weight:600;color:var(--text);">Saved Images (IndexedDB)</div>
+        <div class="tiny" style="margin-bottom:4px;font-weight:600;color:var(--text);">Boot Images (IndexedDB)</div>
         <div id="isoList" class="tiny">No images uploaded yet.</div>
       </div>
 
       <div class="card">
-        <div class="tiny" style="margin-bottom:8px;font-weight:600;color:var(--text);">Hardware Allocation (localStorage)</div>
-
-        <div class="slider-row">
-          <label><span>Guest System RAM</span><strong id="lblRam">512 MB</strong></label>
-          <input type="range" id="rngRam" min="64" max="1024" step="64" value="512" />
+        <div class="row" style="justify-content:space-between;margin-bottom:4px;">
+          <strong class="tiny" style="color:var(--text);">Persistent OS Disk (virtio-blk)</strong>
+          <span class="pill ok">READY</span>
         </div>
-
-        <div class="slider-row">
-          <label><span>VRAM / Scanout Pool</span><strong id="lblVram">128 MB</strong></label>
-          <input type="range" id="rngVram" min="16" max="512" step="16" value="128" />
+        <div class="tiny" id="diskSummary">64 MB virtual disk • 0 blocks written</div>
+        <div class="disk-bar"><div class="disk-fill" id="diskFill"></div></div>
+        <div class="row" style="margin-top:6px;">
+          <select id="diskSizeSel">
+            <option value="32">32 MB</option><option value="64" selected>64 MB</option>
+            <option value="128">128 MB</option><option value="256">256 MB</option><option value="512">512 MB</option>
+          </select>
+          <button id="btnMountDisk" class="primary">Format / Set</button>
+          <button id="btnWipeDisk" class="danger">Wipe</button>
         </div>
+      </div>
 
+      <div class="card">
+        <div class="tiny" style="margin-bottom:6px;font-weight:600;color:var(--text);">Hardware Allocation (localStorage)</div>
+        <div class="slider-row">
+          <label><span>Guest System RAM</span><strong id="lblRam">64 MB</strong></label>
+          <input type="range" id="rngRam" min="16" max="512" step="16" value="64" />
+        </div>
+        <div class="slider-row">
+          <label><span>VRAM / Scanout Pool</span><strong id="lblVram">64 MB</strong></label>
+          <input type="range" id="rngVram" min="16" max="256" step="16" value="64" />
+        </div>
         <div class="slider-row" style="margin-bottom:0;">
           <label><span>CPU Worker Budget</span><strong id="lblCpu">60%</strong></label>
           <input type="range" id="rngCpu" min="10" max="95" step="5" value="60" />
         </div>
       </div>
 
-      <div class="card tiny">
-        <strong>Storage Split:</strong><br />
-        • <b>IndexedDB</b>: ISO/IMG blobs, VFS files, folders<br />
-        • <b>localStorage</b>: Sliders, active ISO ID, last path, UI prefs
+      <div class="card">
+        <div class="tiny" style="margin-bottom:4px;font-weight:600;color:var(--text);">Networking (virtio-net / WSS Relay)</div>
+        <input type="text" id="wssUrl" placeholder="wss://your-relay.example.com" style="width:100%;margin-bottom:6px;" />
+        <div class="row" style="justify-content:space-between;">
+          <span id="netState" class="tiny">Disconnected</span>
+          <button id="btnNetTest" style="padding:3px 8px;font-size:11px;">Test Relay</button>
+        </div>
       </div>
     </div>
   </section>
 
-  <!-- CENTER: Terminal / Console -->
-  <section class="pane" style="background:#070a0f;">
+  <section class="center-pane pane" style="border-right:1px solid var(--border);">
     <div class="pane-head" style="background:var(--panel);">
-      <span>VM Serial Console (type <code>help</code>)</span>
-      <button id="btnClearTerm" style="padding:2px 8px;font-size:11px;">Clear</button>
+      <div class="view-tabs">
+        <button id="tabSplit" class="active">Split</button>
+        <button id="tabScreen">Monitor Only</button>
+        <button id="tabConsole">Console Only</button>
+      </div>
+      <div class="row">
+        <button id="btnScreenshot" style="padding:2px 8px;font-size:11px;">Shot</button>
+        <button id="btnFullscreen" style="padding:2px 8px;font-size:11px;">Full</button>
+      </div>
     </div>
-    <div class="term-wrap">
+
+    <div class="monitor-stage" id="monitorStage">
+      <canvas id="vmScreen" width="320" height="200"></canvas>
+      <div class="monitor-overlay">
+        <span id="fbInfo">320×200 (Wasm FB)</span><span>•</span><span id="fbFps">0 FPS</span>
+      </div>
+    </div>
+
+    <div class="term-wrap" id="termWrap">
+      <div class="pane-head" style="background:#0c111a;padding:5px 12px;">
+        <span>Serial Console (type <code>help</code>)</span>
+        <button id="btnClearTerm" style="padding:1px 7px;font-size:11px;">Clear</button>
+      </div>
       <div id="terminal"></div>
       <div class="term-input-row">
         <span id="promptLabel" style="color:var(--ok);">rv64:/$</span>
-        <input type="text" id="termInput" placeholder="Enter command (ls, cd, mkdir, touch, cat, echo, rm, iso, boot, status, clear)..." autocomplete="off" />
+        <input type="text" id="termInput" placeholder="Commands: help, ls, cd, mkdir, touch, cat, echo ... > f, rm, iso, disk, boot, reset, status, clear" autocomplete="off" />
       </div>
     </div>
   </section>
 
-  <!-- RIGHT: Full VFS File Explorer -->
   <section class="pane">
-    <div class="pane-head">
-      <span>VFS File Explorer</span>
-      <span class="tiny">IndexedDB</span>
-    </div>
+    <div class="pane-head"><span>VFS File Explorer</span><span class="tiny">IndexedDB</span></div>
     <div class="pane-body">
-      <div class="vfs-path">
-        <span id="vfsCurrentPath">/</span>
-        <button id="btnVfsUp" style="padding:2px 7px;font-size:11px;">Up</button>
-      </div>
-
+      <div class="vfs-path"><span id="vfsCurrentPath">/</span><button id="btnVfsUp" style="padding:2px 7px;font-size:11px;">Up</button></div>
       <div class="row">
         <input type="text" id="vfsNewName" placeholder="file.txt or folder" style="flex:1;" />
-        <button id="btnNewFile">+ File</button>
-        <button id="btnNewDir">+ Dir</button>
+        <button id="btnNewFile">+ File</button><button id="btnNewDir">+ Dir</button>
       </div>
-
-      <div class="row">
-        <label class="btn" style="flex:1;justify-content:center;">
-          Upload Host File to VFS
-          <input type="file" id="vfsUploadInput" multiple hidden />
-        </label>
-      </div>
-
+      <div class="row"><label class="btn" style="flex:1;justify-content:center;">Upload Host File to VFS<input type="file" id="vfsUploadInput" multiple hidden /></label></div>
       <div id="vfsList" class="vfs-list"></div>
-
       <div class="card" id="editorCard" style="display:none;margin-top:auto;">
         <div class="row" style="justify-content:space-between;margin-bottom:6px;">
           <strong id="editorTitle" class="tiny" style="color:var(--text);"></strong>
@@ -251,75 +200,71 @@
 </main>
 
 <div class="status-bar">
-  <span id="statusLeft">Ready • IndexedDB VFS & ISO Vault active</span>
+  <span id="statusLeft">Ready • RV64I Wasm Core + Framebuffer + Persistent OS Disk + VFS</span>
   <span id="statusRight">Cycles: 0 | PC: 0x80000000</span>
 </div>
 
 <script type="module">
-/* ---------------- Small Prefs -> localStorage ---------------- */
-const PREFS_KEY = "rv64_wasm_vm_prefs_v1";
-const defaultPrefs = { ramMb: 512, vramMb: 128, cpuPct: 60, activeIsoId: null, cwd: "/" };
+const PREFS_KEY = "rv64_wasm_vm_prefs_v3";
+const defaultPrefs = { ramMb: 64, vramMb: 64, cpuPct: 60, diskSizeMb: 64, wssUrl: "", activeIsoId: null, cwd: "/" };
 let prefs = { ...defaultPrefs, ...JSON.parse(localStorage.getItem(PREFS_KEY) || "{}") };
 const savePrefs = () => localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
 
-/* ---------------- Big Data -> IndexedDB ---------------- */
 const DB_NAME = "rv64_wasm_vm_db";
-const DB_VERSION = 1;
+const DB_VERSION = 2;
 let db;
+const openDb = () => new Promise((res, rej) => {
+  const req = indexedDB.open(DB_NAME, DB_VERSION);
+  req.onupgradeneeded = (e) => {
+    const d = e.target.result;
+    if (!d.objectStoreNames.contains("isos")) d.createObjectStore("isos", { keyPath: "id" });
+    if (!d.objectStoreNames.contains("vfs")) d.createObjectStore("vfs", { keyPath: "path" });
+    if (!d.objectStoreNames.contains("os_disk_blocks")) d.createObjectStore("os_disk_blocks", { keyPath: "lba" });
+  };
+  req.onsuccess = () => { db = req.result; res(db); };
+  req.onerror = () => rej(req.error);
+});
+const idbPut = (s, v) => new Promise((res, rej) => { const tx = db.transaction(s, "readwrite"); tx.objectStore(s).put(v); tx.oncomplete = () => res(v); tx.onerror = () => rej(tx.error); });
+const idbGet = (s, k) => new Promise((res, rej) => { const tx = db.transaction(s, "readonly"); const r = tx.objectStore(s).get(k); r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
+const idbGetAll = (s) => new Promise((res, rej) => { const tx = db.transaction(s, "readonly"); const r = tx.objectStore(s).getAll(); r.onsuccess = () => res(r.result || []); r.onerror = () => rej(r.error); });
+const idbCount = (s) => new Promise((res, rej) => { const tx = db.transaction(s, "readonly"); const r = tx.objectStore(s).count(); r.onsuccess = () => res(r.result || 0); r.onerror = () => rej(r.error); });
+const idbDelete = (s, k) => new Promise((res, rej) => { const tx = db.transaction(s, "readwrite"); tx.objectStore(s).delete(k); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); });
+const idbClear = (s) => new Promise((res, rej) => { const tx = db.transaction(s, "readwrite"); tx.objectStore(s).clear(); tx.oncomplete = () => res(); tx.onerror = () => rej(tx.error); });
 
-function openDb() {
-  return new Promise((resolve, reject) => {
-    const req = indexedDB.open(DB_NAME, DB_VERSION);
-    req.onupgradeneeded = (e) => {
-      const d = e.target.result;
-      if (!d.objectStoreNames.contains("isos")) d.createObjectStore("isos", { keyPath: "id" });
-      if (!d.objectStoreNames.contains("vfs")) d.createObjectStore("vfs", { keyPath: "path" });
-    };
-    req.onsuccess = () => { db = req.result; resolve(db); };
-    req.onerror = () => reject(req.error);
-  });
+const BLOCK_SIZE = 4096;
+const OsDisk = {
+  async format(sizeMb) {
+    prefs.diskSizeMb = sizeMb; savePrefs();
+    await idbClear("os_disk_blocks");
+    const sb = new Uint8Array(BLOCK_SIZE);
+    sb.set(new TextEncoder().encode(`RV64DISK:${sizeMb}MB:${new Date().toISOString()}`).slice(0, BLOCK_SIZE));
+    await idbPut("os_disk_blocks", { lba: 0, data: sb, updatedAt: Date.now() });
+    termLog(`[disk] Formatted ${sizeMb} MB persistent OS disk (4 KB blocks in IndexedDB).`);
+    refreshDiskStats();
+  },
+  async wipe() { await idbClear("os_disk_blocks"); termLog("[disk] Wiped OS disk."); refreshDiskStats(); }
+};
+async function refreshDiskStats() {
+  const c = await idbCount("os_disk_blocks"), used = c * BLOCK_SIZE, total = prefs.diskSizeMb * 1024 * 1024;
+  document.getElementById("diskSummary").textContent = `${prefs.diskSizeMb} MB virtual disk • ${c} blocks (${formatBytes(used)})`;
+  document.getElementById("diskFill").style.width = `${Math.max(Math.min(100, (used / total) * 100), c ? 2 : 0)}%`;
 }
 
-function idbPut(store, value) {
-  return new Promise((res, rej) => {
-    const tx = db.transaction(store, "readwrite");
-    tx.objectStore(store).put(value);
-    tx.oncomplete = () => res(value);
-    tx.onerror = () => rej(tx.error);
-  });
-}
+const canvas = document.getElementById("vmScreen"), ctx = canvas.getContext("2d");
+let wasmMod = null, vmInstance = null, rafId = null, vmRunning = false, simCycles = 0;
+let fbFrames = 0, lastFpsTime = performance.now(), activeIsoName = "";
 
-function idbGet(store, key) {
-  return new Promise((res, rej) => {
-    const tx = db.transaction(store, "readonly");
-    const r = tx.objectStore(store).get(key);
-    r.onsuccess = () => res(r.result);
-    r.onerror = () => rej(r.error);
-  });
+function paintWasmFramebuffer() {
+  if (!wasmMod || !vmInstance) return;
+  const w = vmInstance.fb_width(), h = vmInstance.fb_height();
+  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
+  const rgba = vmInstance.read_framebuffer();
+  const img = new ImageData(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength), w, h);
+  ctx.putImageData(img, 0, 0);
+  fbFrames++;
+  const now = performance.now();
+  if (now - lastFpsTime >= 1000) { document.getElementById("fbFps").textContent = `${fbFrames} FPS`; fbFrames = 0; lastFpsTime = now; }
 }
-
-function idbGetAll(store) {
-  return new Promise((res, rej) => {
-    const tx = db.transaction(store, "readonly");
-    const r = tx.objectStore(store).getAll();
-    r.onsuccess = () => res(r.result || []);
-    r.onerror = () => rej(r.error);
-  });
-}
-
-function idbDelete(store, key) {
-  return new Promise((res, rej) => {
-    const tx = db.transaction(store, "readwrite");
-    tx.objectStore(store).delete(key);
-    tx.oncomplete = () => res();
-    tx.onerror = () => rej(tx.error);
-  });
-}
-
-/* ---------------- Optional Wasm Core Loader ---------------- */
-let wasmMod = null;
-let vmInstance = null;
-let vmLoopTimer = null;
 
 async function tryLoadWasm() {
   const badge = document.getElementById("wasmBadge");
@@ -327,569 +272,247 @@ async function tryLoadWasm() {
     const mod = await import("./pkg/rv64_core.js");
     await mod.default();
     wasmMod = mod;
-    badge.textContent = "Wasm: LOADED";
-    badge.classList.add("ok");
-    termLog("[sys] Loaded compiled rv64_core.wasm successfully.");
+    badge.textContent = "Wasm: LOADED"; badge.classList.add("ok");
+    termLog("[sys] Loaded compiled rv64_core.wasm (RV64I + SimpleFB + UART0).");
   } catch {
     badge.textContent = "Wasm: JS Fallback";
-    termLog("[sys] ./pkg/rv64_core.js not built yet — running JS UI/VFS/ISO vault mode.");
-    termLog("[sys] Push this repo to GitHub to auto-build rv64_core.wasm via Actions.");
+    termLog("[sys] ./pkg/rv64_core.js not built yet — push to GitHub to trigger Actions build.");
   }
 }
 
-/* ---------------- Terminal UI ---------------- */
-const termEl = document.getElementById("terminal");
-const termInput = document.getElementById("termInput");
-const promptLabel = document.getElementById("promptLabel");
+const termEl = document.getElementById("terminal"), termInput = document.getElementById("termInput");
+const termLog = (m) => { termEl.textContent += m + "\n"; termEl.scrollTop = termEl.scrollHeight; };
+const updatePrompt = () => { document.getElementById("promptLabel").textContent = `rv64:${prefs.cwd}$`; };
 
-function termLog(msg) {
-  termEl.textContent += msg + "\n";
-  termEl.scrollTop = termEl.scrollHeight;
-}
-
-function updatePrompt() {
-  promptLabel.textContent = `rv64:${prefs.cwd}$`;
-}
-
-/* ---------------- Path & VFS Helpers ---------------- */
-function normPath(p) {
-  const parts = p.split("/").filter(Boolean);
-  const stack = [];
-  for (const part of parts) {
-    if (part === ".") continue;
-    if (part === "..") stack.pop();
-    else stack.push(part);
-  }
-  return "/" + stack.join("/");
-}
-
-function joinPath(base, name) {
-  return name.startsWith("/") ? normPath(name) : normPath(base + "/" + name);
-}
-
-function parentPath(p) {
-  if (p === "/") return "/";
-  const idx = p.lastIndexOf("/");
-  return idx <= 0 ? "/" : p.slice(0, idx);
-}
+function normPath(p) { const s = []; for (const x of p.split("/").filter(Boolean)) { if (x === ".") continue; if (x === "..") s.pop(); else s.push(x); } return "/" + s.join("/"); }
+const joinPath = (b, n) => (n.startsWith("/") ? normPath(n) : normPath(b + "/" + n));
+const parentPath = (p) => { const i = p.lastIndexOf("/"); return i <= 0 ? "/" : p.slice(0, i); };
 
 async function ensureSeedVfs() {
-  const root = await idbGet("vfs", "/");
-  if (!root) {
+  if (!(await idbGet("vfs", "/"))) {
     await idbPut("vfs", { path: "/", type: "dir", parent: null, name: "/", updatedAt: Date.now() });
     await idbPut("vfs", { path: "/home", type: "dir", parent: "/", name: "home", updatedAt: Date.now() });
-    await idbPut("vfs", { path: "/boot", type: "dir", parent: "/", name: "boot", updatedAt: Date.now() });
-    await idbPut("vfs", {
-      path: "/home/README.txt",
-      type: "file",
-      parent: "/home",
-      name: "README.txt",
-      mime: "text/plain",
-      data: "Welcome to RV64 Wasm VM Studio!\nUpload a lightweight Linux .iso/.img on the left.\nEverything persists in IndexedDB.\n",
-      size: 109,
-      updatedAt: Date.now()
-    });
+    await idbPut("vfs", { path: "/home/README.txt", type: "file", parent: "/home", name: "README.txt", mime: "text/plain", data: "RV64 Wasm VM Studio\nUpload Alpine riscv64 files on the left.\n", size: 59, updatedAt: Date.now() });
   }
 }
-
-async function listDir(dirPath) {
-  const all = await idbGetAll("vfs");
-  return all
-    .filter((e) => e.parent === dirPath)
-    .sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === "dir" ? -1 : 1));
-}
-
+async function listDir(d) { return (await idbGetAll("vfs")).filter((e) => e.parent === d).sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === "dir" ? -1 : 1)); }
 async function renderVfs() {
-  document.getElementById("vfsCurrentPath").textContent = prefs.cwd;
-  updatePrompt();
-  const list = document.getElementById("vfsList");
-  list.innerHTML = "";
-  const entries = await listDir(prefs.cwd);
-  if (!entries.length) {
-    list.innerHTML = `<div class="tiny" style="padding:6px;">(empty directory)</div>`;
-    return;
-  }
-  for (const entry of entries) {
-    const row = document.createElement("div");
-    row.className = "vfs-row";
-    const icon = entry.type === "dir" ? "📁" : "📄";
-    const sizeText = entry.type === "file" ? formatBytes(entry.size || 0) : "";
-    row.innerHTML = `
-      <span class="vfs-name">${icon} ${entry.name}</span>
-      <span class="tiny">${sizeText}</span>
-      <button style="padding:2px 6px;font-size:10px;" class="danger">Del</button>
-    `;
-    row.querySelector(".vfs-name").onclick = () => {
-      if (entry.type === "dir") {
-        prefs.cwd = entry.path;
-        savePrefs();
-        renderVfs();
-      } else {
-        openEditor(entry);
-      }
-    };
-    row.querySelector("button").onclick = async (e) => {
-      e.stopPropagation();
-      await deleteVfsRecursive(entry.path);
-      renderVfs();
-      updateStorageEstimate();
-    };
-    list.appendChild(row);
+  document.getElementById("vfsCurrentPath").textContent = prefs.cwd; updatePrompt();
+  const list = document.getElementById("vfsList"); list.innerHTML = "";
+  const items = await listDir(prefs.cwd);
+  if (!items.length) { list.innerHTML = `<div class="tiny" style="padding:6px;">(empty)</div>`; return; }
+  for (const e of items) {
+    const r = document.createElement("div"); r.className = "vfs-row";
+    r.innerHTML = `<span class="vfs-name">${e.type === "dir" ? "📁" : "📄"} ${e.name}</span><span class="tiny">${e.type === "file" ? formatBytes(e.size || 0) : ""}</span><button style="padding:1px 6px;font-size:10px;" class="danger">Del</button>`;
+    r.querySelector(".vfs-name").onclick = () => { if (e.type === "dir") { prefs.cwd = e.path; savePrefs(); renderVfs(); } else openEditor(e); };
+    r.querySelector("button").onclick = async (ev) => { ev.stopPropagation(); await deleteVfsRecursive(e.path); renderVfs(); updateStorageEstimate(); };
+    list.appendChild(r);
   }
 }
+async function deleteVfsRecursive(t) { for (const i of await idbGetAll("vfs")) if (i.path === t || i.path.startsWith(t + "/")) await idbDelete("vfs", i.path); }
 
-async function deleteVfsRecursive(targetPath) {
-  const all = await idbGetAll("vfs");
-  for (const item of all) {
-    if (item.path === targetPath || item.path.startsWith(targetPath + "/")) {
-      await idbDelete("vfs", item.path);
-    }
-  }
-}
-
-/* ---------------- File Editor ---------------- */
 let editingPath = null;
-function openEditor(entry) {
-  editingPath = entry.path;
-  document.getElementById("editorCard").style.display = "block";
-  document.getElementById("editorTitle").textContent = entry.path;
-  const area = document.getElementById("editorArea");
-  if (typeof entry.data === "string") {
-    area.value = entry.data;
-    area.disabled = false;
-  } else {
-    area.value = `[Binary file: ${formatBytes(entry.size || 0)} — click DL to download]`;
-    area.disabled = true;
-  }
+function openEditor(e) {
+  editingPath = e.path; document.getElementById("editorCard").style.display = "block"; document.getElementById("editorTitle").textContent = e.path;
+  const a = document.getElementById("editorArea");
+  if (typeof e.data === "string") { a.value = e.data; a.disabled = false; } else { a.value = `[Binary: ${formatBytes(e.size || 0)}]`; a.disabled = true; }
 }
-
-document.getElementById("btnEditorClose").onclick = () => {
-  document.getElementById("editorCard").style.display = "none";
-  editingPath = null;
-};
-
+document.getElementById("btnEditorClose").onclick = () => { document.getElementById("editorCard").style.display = "none"; editingPath = null; };
 document.getElementById("btnEditorSave").onclick = async () => {
-  if (!editingPath) return;
-  const entry = await idbGet("vfs", editingPath);
-  if (!entry || typeof entry.data !== "string") return;
-  const text = document.getElementById("editorArea").value;
-  entry.data = text;
-  entry.size = new Blob([text]).size;
-  entry.updatedAt = Date.now();
-  await idbPut("vfs", entry);
-  termLog(`[vfs] Saved ${entry.path} (${formatBytes(entry.size)})`);
-  renderVfs();
+  if (!editingPath) return; const e = await idbGet("vfs", editingPath); if (!e || typeof e.data !== "string") return;
+  e.data = document.getElementById("editorArea").value; e.size = new Blob([e.data]).size; e.updatedAt = Date.now();
+  await idbPut("vfs", e); termLog(`[vfs] Saved ${e.path}`); renderVfs();
 };
-
 document.getElementById("btnEditorDownload").onclick = async () => {
-  if (!editingPath) return;
-  const entry = await idbGet("vfs", editingPath);
-  if (!entry) return;
-  const blob = entry.data instanceof Blob
-    ? entry.data
-    : new Blob([entry.data || ""], { type: entry.mime || "application/octet-stream" });
-  triggerDownload(blob, entry.name);
+  if (!editingPath) return; const e = await idbGet("vfs", editingPath); if (!e) return;
+  triggerDownload(e.data instanceof Blob ? e.data : new Blob([e.data || ""], { type: e.mime || "application/octet-stream" }), e.name);
 };
-
-/* ---------------- ISO Vault (IndexedDB) ---------------- */
-function inspectIsoFallback(bytes) {
-  if (bytes.length >= 0x8006) {
-    const sig = new TextDecoder().decode(bytes.slice(0x8001, 0x8006));
-    if (sig === "CD001") {
-      const vol = new TextDecoder().decode(bytes.slice(0x8028, 0x8048)).trim();
-      return { is_iso9660: true, volume_id: vol || "ISO9660" };
-    }
-  }
-  return { is_iso9660: false, format: "RAW/IMG" };
-}
 
 async function handleIsoFile(file) {
   const id = `iso_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
-  const headerBuf = new Uint8Array(await file.slice(0, Math.min(file.size, 0x8100)).arrayBuffer());
-  let meta;
-  if (wasmMod && wasmMod.inspect_iso_header) {
-    meta = JSON.parse(wasmMod.inspect_iso_header(headerBuf));
-  } else {
-    meta = inspectIsoFallback(headerBuf);
-  }
-  const record = {
-    id,
-    name: file.name,
-    size: file.size,
-    type: file.type || "application/octet-stream",
-    meta,
-    uploadedAt: Date.now(),
-    blob: file
-  };
-  await idbPut("isos", record);
-  prefs.activeIsoId = id;
-  savePrefs();
-  termLog(`[iso] Stored "${file.name}" (${formatBytes(file.size)}) in IndexedDB | meta=${JSON.stringify(meta)}`);
-  renderIsos();
-  updateStorageEstimate();
+  const hdr = new Uint8Array(await file.slice(0, Math.min(file.size, 0x8100)).arrayBuffer());
+  const meta = wasmMod?.inspect_iso_header ? JSON.parse(wasmMod.inspect_iso_header(hdr)) : { is_iso9660: false, format: "RAW/IMG" };
+  await idbPut("isos", { id, name: file.name, size: file.size, type: file.type || "application/octet-stream", meta, uploadedAt: Date.now(), blob: file });
+  prefs.activeIsoId = id; activeIsoName = file.name; savePrefs();
+  termLog(`[iso] Stored "${file.name}" (${formatBytes(file.size)}) | ${JSON.stringify(meta)}`);
+  renderIsos(); updateStorageEstimate();
 }
-
 async function renderIsos() {
-  const list = document.getElementById("isoList");
-  const isos = await idbGetAll("isos");
-  if (!isos.length) {
-    list.innerHTML = `<span class="tiny">No images uploaded yet.</span>`;
-    return;
-  }
+  const list = document.getElementById("isoList"), isos = await idbGetAll("isos");
+  if (!isos.length) { list.innerHTML = `<span class="tiny">No images uploaded yet.</span>`; activeIsoName = ""; return; }
   list.innerHTML = "";
   for (const iso of isos.sort((a, b) => b.uploadedAt - a.uploadedAt)) {
-    const div = document.createElement("div");
-    div.className = "iso-item" + (iso.id === prefs.activeIsoId ? " active" : "");
+    if (iso.id === prefs.activeIsoId) activeIsoName = iso.name;
+    const d = document.createElement("div"); d.className = "iso-item" + (iso.id === prefs.activeIsoId ? " active" : "");
     const tag = iso.meta?.is_iso9660 ? `ISO9660 (${iso.meta.volume_id})` : (iso.meta?.format || "IMG");
-    div.innerHTML = `
-      <div style="overflow:hidden;flex:1;">
-        <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;">${iso.name}</div>
-        <div class="tiny">${formatBytes(iso.size)} • ${tag}</div>
-      </div>
-      <div class="row">
-        <button style="padding:2px 6px;font-size:10px;" data-act="use">Use</button>
-        <button style="padding:2px 6px;font-size:10px;" class="danger" data-act="del">X</button>
-      </div>
-    `;
-    div.querySelector('[data-act="use"]').onclick = () => {
-      prefs.activeIsoId = iso.id;
-      savePrefs();
-      termLog(`[iso] Selected active boot image: ${iso.name}`);
-      renderIsos();
-    };
-    div.querySelector('[data-act="del"]').onclick = async () => {
-      await idbDelete("isos", iso.id);
-      if (prefs.activeIsoId === iso.id) { prefs.activeIsoId = null; savePrefs(); }
-      renderIsos();
-      updateStorageEstimate();
-    };
-    list.appendChild(div);
+    d.innerHTML = `<div style="overflow:hidden;flex:1;"><div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;">${iso.name}</div><div class="tiny">${formatBytes(iso.size)} • ${tag}</div></div><div class="row"><button style="padding:2px 6px;font-size:10px;" data-act="use">Use</button><button style="padding:2px 6px;font-size:10px;" class="danger" data-act="del">X</button></div>`;
+    d.querySelector('[data-act="use"]').onclick = () => { prefs.activeIsoId = iso.id; activeIsoName = iso.name; savePrefs(); termLog(`[iso] Selected: ${iso.name}`); renderIsos(); };
+    d.querySelector('[data-act="del"]').onclick = async () => { await idbDelete("isos", iso.id); if (prefs.activeIsoId === iso.id) { prefs.activeIsoId = null; activeIsoName = ""; savePrefs(); } renderIsos(); updateStorageEstimate(); };
+    list.appendChild(d);
   }
 }
-
-/* ---------------- Boot / Reset VM ---------------- */
-let simCycles = 0;
-let simRunning = false;
 
 async function bootVm() {
   const activeIso = prefs.activeIsoId ? await idbGet("isos", prefs.activeIsoId) : null;
+  activeIsoName = activeIso ? activeIso.name : "";
+  if ((await idbCount("os_disk_blocks")) === 0) await OsDisk.format(prefs.diskSizeMb);
+  vmRunning = true;
   document.getElementById("vmStateBadge").textContent = "RUNNING";
   document.getElementById("vmStateBadge").classList.add("ok");
 
   if (wasmMod) {
     const cfg = new wasmMod.VmConfig(prefs.ramMb, prefs.vramMb, prefs.cpuPct);
     vmInstance = new wasmMod.Rv64Vm(cfg);
-    if (activeIso) vmInstance.load_image_meta(activeIso.name, activeIso.size);
+    if (activeIso) {
+      vmInstance.load_image_meta(activeIso.name, activeIso.size);
+      // Load up to 32 MB directly into DRAM_BASE for ELF/raw kernel tests
+      if (activeIso.blob && activeIso.size <= 32 * 1024 * 1024) {
+        const bytes = new Uint8Array(await activeIso.blob.arrayBuffer());
+        termLog(vmInstance.load_image_bytes(bytes));
+      }
+    }
     termLog(vmInstance.start());
   } else {
-    simRunning = true;
-    termLog(`[js-fallback] Booting VM stub | RAM=${prefs.ramMb}MB VRAM=${prefs.vramMb}MB CPU=${prefs.cpuPct}% Image=${activeIso ? activeIso.name : "none"}`);
+    termLog(`[js-fallback] Running stub (build Wasm via GitHub Actions).`);
   }
 
-  if (vmLoopTimer) clearInterval(vmLoopTimer);
-  vmLoopTimer = setInterval(() => {
-    const budget = Math.floor(prefs.cpuPct * 5000);
+  function frame() {
+    if (!vmRunning) return;
+    const budget = Math.floor(prefs.cpuPct * 300);
     if (wasmMod && vmInstance) {
       const c = vmInstance.step_batch(budget);
-      document.getElementById("statusRight").textContent = `Cycles: ${c.toLocaleString()} | PC: 0x80000000`;
-    } else if (simRunning) {
+      const tx = vmInstance.drain_uart_tx();
+      if (tx) termLog(tx.replace(/\n$/, ""));
+      paintWasmFramebuffer();
+      document.getElementById("statusRight").textContent = `Cycles: ${c.toLocaleString()} | PC: ${vmInstance.pc_hex()}`;
+    } else {
       simCycles += budget;
       document.getElementById("statusRight").textContent = `Cycles: ${simCycles.toLocaleString()} | PC: 0x80000000`;
     }
-  }, 500);
+    rafId = requestAnimationFrame(frame);
+  }
+  if (rafId) cancelAnimationFrame(rafId);
+  rafId = requestAnimationFrame(frame);
 }
 
 function resetVm() {
-  if (vmLoopTimer) clearInterval(vmLoopTimer);
-  simRunning = false;
-  simCycles = 0;
-  if (vmInstance) vmInstance.reset();
+  vmRunning = false; simCycles = 0;
+  if (rafId) cancelAnimationFrame(rafId);
+  if (vmInstance) { vmInstance.reset(); paintWasmFramebuffer(); }
   document.getElementById("vmStateBadge").textContent = "STOPPED";
   document.getElementById("vmStateBadge").classList.remove("ok");
   document.getElementById("statusRight").textContent = `Cycles: 0 | PC: 0x80000000`;
   termLog("[sys] VM reset.");
 }
 
-/* ---------------- Save Export / Import ---------------- */
-function blobToBase64(blob) {
-  return new Promise((res, rej) => {
-    const r = new FileReader();
-    r.onload = () => res(r.result.split(",")[1]);
-    r.onerror = () => rej(r.error);
-    r.readAsDataURL(blob);
-  });
-}
-
-function base64ToBlob(b64, type = "application/octet-stream") {
-  const bin = atob(b64);
-  const bytes = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
-  return new Blob([bytes], { type });
-}
+const blobToBase64 = (b) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result.split(",")[1]); r.onerror = () => rej(r.error); r.readAsDataURL(b); });
+const base64ToBlob = (b64, t = "application/octet-stream") => { const bin = atob(b64), u = new Uint8Array(bin.length); for (let i = 0; i < bin.length; i++) u[i] = bin.charCodeAt(i); return new Blob([u], { type: t }); };
 
 async function exportSave() {
-  const includeIso = document.getElementById("chkIncludeIso").checked;
-  const vfsAll = await idbGetAll("vfs");
-  const isosAll = await idbGetAll("isos");
-
-  const vfsOut = [];
-  for (const item of vfsAll) {
-    if (item.data instanceof Blob) {
-      vfsOut.push({ ...item, data: await blobToBase64(item.data), isBase64: true });
-    } else {
-      vfsOut.push(item);
-    }
-  }
-
-  const isosOut = [];
-  for (const iso of isosAll) {
-    if (includeIso && iso.blob instanceof Blob) {
-      isosOut.push({ ...iso, blobBase64: await blobToBase64(iso.blob), blob: undefined });
-    } else {
-      isosOut.push({ ...iso, blob: undefined });
-    }
-  }
-
-  const payload = {
-    schema: "rv64_wasm_vm_save_v1",
-    exportedAt: new Date().toISOString(),
-    prefs,
-    vfs: vfsOut,
-    isos: isosOut
-  };
-  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  const incIso = document.getElementById("chkIncludeIso").checked;
+  const vfs = []; for (const x of await idbGetAll("vfs")) vfs.push(x.data instanceof Blob ? { ...x, data: await blobToBase64(x.data), isBase64: true } : x);
+  const isos = []; for (const x of await idbGetAll("isos")) isos.push((incIso && x.blob instanceof Blob) ? { ...x, blobBase64: await blobToBase64(x.blob), blob: undefined } : { ...x, blob: undefined });
+  const disk = (await idbGetAll("os_disk_blocks")).map((b) => ({ lba: b.lba, data: Array.from(b.data), updatedAt: b.updatedAt }));
+  const blob = new Blob([JSON.stringify({ schema: "rv64_wasm_vm_save_v3", exportedAt: new Date().toISOString(), prefs, vfs, isos, os_disk_blocks: disk })], { type: "application/json" });
   triggerDownload(blob, `rv64-vm-save-${Date.now()}.json`);
-  termLog(`[save] Exported save (${formatBytes(blob.size)}) | VFS=${vfsOut.length} ISOs=${isosOut.length}`);
+  termLog(`[save] Exported (${formatBytes(blob.size)})`);
 }
-
 async function importSave(file) {
-  const text = await file.text();
-  const payload = JSON.parse(text);
-  if (payload.schema !== "rv64_wasm_vm_save_v1") {
-    termLog("[save] Invalid save file schema.");
-    return;
-  }
-  if (payload.prefs) {
-    prefs = { ...defaultPrefs, ...payload.prefs };
-    savePrefs();
-    syncSliders();
-  }
-  for (const item of payload.vfs || []) {
-    const rec = { ...item };
-    if (rec.isBase64) {
-      rec.data = base64ToBlob(rec.data, rec.mime);
-      delete rec.isBase64;
-    }
-    await idbPut("vfs", rec);
-  }
-  for (const iso of payload.isos || []) {
-    if (iso.blobBase64) {
-      const rec = { ...iso, blob: base64ToBlob(iso.blobBase64, iso.type) };
-      delete rec.blobBase64;
-      await idbPut("isos", rec);
-    }
-  }
-  termLog(`[save] Imported "${file.name}" successfully.`);
-  renderVfs();
-  renderIsos();
-  updateStorageEstimate();
+  const p = JSON.parse(await file.text());
+  if (!p.schema?.startsWith("rv64_wasm_vm_save_")) return termLog("[save] Invalid schema.");
+  if (p.prefs) { prefs = { ...defaultPrefs, ...p.prefs }; savePrefs(); syncSliders(); }
+  for (const x of p.vfs || []) { const r = { ...x }; if (r.isBase64) { r.data = base64ToBlob(r.data, r.mime); delete r.isBase64; } await idbPut("vfs", r); }
+  for (const x of p.isos || []) if (x.blobBase64) { const r = { ...x, blob: base64ToBlob(x.blobBase64, x.type) }; delete r.blobBase64; await idbPut("isos", r); }
+  for (const b of p.os_disk_blocks || []) await idbPut("os_disk_blocks", { lba: b.lba, data: new Uint8Array(b.data), updatedAt: b.updatedAt });
+  termLog(`[save] Imported "${file.name}".`); renderVfs(); renderIsos(); refreshDiskStats(); updateStorageEstimate();
 }
 
-/* ---------------- Terminal Commands ---------------- */
 async function runCommand(raw) {
-  const line = raw.trim();
-  if (!line) return;
+  const line = raw.trim(); if (!line) return;
   termLog(`rv64:${prefs.cwd}$ ${line}`);
   const [cmd, ...args] = line.split(/\s+/);
-
   switch (cmd) {
-    case "help":
-      termLog("Commands: help, ls, cd <dir>, pwd, mkdir <dir>, touch <file>, cat <file>, echo <text> > <file>, rm <path>, iso, boot, reset, status, clear");
-      break;
-    case "pwd":
-      termLog(prefs.cwd);
-      break;
-    case "ls": {
-      const items = await listDir(args[0] ? joinPath(prefs.cwd, args[0]) : prefs.cwd);
-      termLog(items.length ? items.map((i) => (i.type === "dir" ? i.name + "/" : i.name)).join("  ") : "(empty)");
-      break;
-    }
-    case "cd": {
-      const target = args[0] ? joinPath(prefs.cwd, args[0]) : "/";
-      const node = await idbGet("vfs", target);
-      if (!node || node.type !== "dir") termLog(`cd: no such directory: ${target}`);
-      else { prefs.cwd = target; savePrefs(); renderVfs(); }
-      break;
-    }
-    case "mkdir": {
-      if (!args[0]) return termLog("usage: mkdir <name>");
-      const p = joinPath(prefs.cwd, args[0]);
-      await idbPut("vfs", { path: p, type: "dir", parent: parentPath(p), name: p.split("/").pop(), updatedAt: Date.now() });
-      renderVfs();
-      break;
-    }
-    case "touch": {
-      if (!args[0]) return termLog("usage: touch <name>");
-      const p = joinPath(prefs.cwd, args[0]);
-      await idbPut("vfs", { path: p, type: "file", parent: parentPath(p), name: p.split("/").pop(), mime: "text/plain", data: "", size: 0, updatedAt: Date.now() });
-      renderVfs();
-      break;
-    }
-    case "cat": {
-      if (!args[0]) return termLog("usage: cat <file>");
-      const p = joinPath(prefs.cwd, args[0]);
-      const node = await idbGet("vfs", p);
-      if (!node || node.type !== "file") termLog(`cat: not a file: ${p}`);
-      else termLog(typeof node.data === "string" ? node.data : `[binary ${formatBytes(node.size || 0)}]`);
-      break;
-    }
-    case "echo": {
-      const full = args.join(" ");
-      const redir = full.match(/^(.*?)\s*>\s*(\S+)$/);
-      if (redir) {
-        const p = joinPath(prefs.cwd, redir[2]);
-        const txt = redir[1];
-        await idbPut("vfs", { path: p, type: "file", parent: parentPath(p), name: p.split("/").pop(), mime: "text/plain", data: txt + "\n", size: txt.length + 1, updatedAt: Date.now() });
-        renderVfs();
-      } else termLog(full);
-      break;
-    }
-    case "rm": {
-      if (!args[0]) return termLog("usage: rm <path>");
-      const p = joinPath(prefs.cwd, args[0]);
-      if (p === "/") return termLog("rm: refusing to delete /");
-      await deleteVfsRecursive(p);
-      renderVfs();
-      break;
-    }
-    case "iso": {
-      const isos = await idbGetAll("isos");
-      if (!isos.length) termLog("(no ISOs uploaded)");
-      else isos.forEach((i) => termLog(`${i.id === prefs.activeIsoId ? "*" : " "} ${i.name} (${formatBytes(i.size)})`));
-      break;
-    }
+    case "help": termLog("help, ls, cd, pwd, mkdir, touch, cat, echo ... > f, rm, iso, disk, boot, reset, status, clear"); break;
+    case "pwd": termLog(prefs.cwd); break;
+    case "ls": { const items = await listDir(args[0] ? joinPath(prefs.cwd, args[0]) : prefs.cwd); termLog(items.length ? items.map((i) => (i.type === "dir" ? i.name + "/" : i.name)).join("  ") : "(empty)"); break; }
+    case "cd": { const t = args[0] ? joinPath(prefs.cwd, args[0]) : "/"; const n = await idbGet("vfs", t); if (!n || n.type !== "dir") termLog(`cd: not a dir: ${t}`); else { prefs.cwd = t; savePrefs(); renderVfs(); } break; }
+    case "mkdir": if (args[0]) { const p = joinPath(prefs.cwd, args[0]); await idbPut("vfs", { path: p, type: "dir", parent: parentPath(p), name: p.split("/").pop(), updatedAt: Date.now() }); renderVfs(); } break;
+    case "touch": if (args[0]) { const p = joinPath(prefs.cwd, args[0]); await idbPut("vfs", { path: p, type: "file", parent: parentPath(p), name: p.split("/").pop(), mime: "text/plain", data: "", size: 0, updatedAt: Date.now() }); renderVfs(); } break;
+    case "cat": { const n = args[0] ? await idbGet("vfs", joinPath(prefs.cwd, args[0])) : null; termLog(!n || n.type !== "file" ? "cat: not found" : (typeof n.data === "string" ? n.data : `[binary ${formatBytes(n.size || 0)}]`)); break; }
+    case "echo": { const f = args.join(" "), m = f.match(/^(.*?)\s*>\s*(\S+)$/); if (m) { const p = joinPath(prefs.cwd, m[2]); await idbPut("vfs", { path: p, type: "file", parent: parentPath(p), name: p.split("/").pop(), mime: "text/plain", data: m[1] + "\n", size: m[1].length + 1, updatedAt: Date.now() }); renderVfs(); } else termLog(f); break; }
+    case "rm": if (args[0] && joinPath(prefs.cwd, args[0]) !== "/") { await deleteVfsRecursive(joinPath(prefs.cwd, args[0])); renderVfs(); } break;
+    case "iso": { const isos = await idbGetAll("isos"); termLog(isos.length ? isos.map((i) => `${i.id === prefs.activeIsoId ? "*" : " "} ${i.name} (${formatBytes(i.size)})`).join("\n") : "(none)"); break; }
+    case "disk": termLog(`OS Disk: ${prefs.diskSizeMb} MB | Blocks: ${await idbCount("os_disk_blocks")}`); break;
     case "boot": await bootVm(); break;
     case "reset": resetVm(); break;
-    case "status":
-      termLog(vmInstance ? vmInstance.status_json() : JSON.stringify({ running: simRunning, cycles: simCycles, ram_mb: prefs.ramMb, vram_mb: prefs.vramMb, cpu_pct: prefs.cpuPct }));
-      break;
+    case "status": termLog(vmInstance ? vmInstance.status_json() : JSON.stringify({ running: vmRunning, cycles: simCycles })); break;
     case "clear": termEl.textContent = ""; break;
     default: termLog(`unknown command: ${cmd}`);
   }
 }
 
-/* ---------------- Utilities & Wire Events ---------------- */
-function formatBytes(n) {
-  if (!n) return "0 B";
-  const u = ["B", "KB", "MB", "GB"];
-  const i = Math.min(Math.floor(Math.log(n) / Math.log(1024)), u.length - 1);
-  return (n / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 1) + " " + u[i];
-}
-
-function triggerDownload(blob, filename) {
-  const a = document.createElement("a");
-  a.href = URL.createObjectURL(blob);
-  a.download = filename;
-  a.click();
-  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
-}
-
-async function updateStorageEstimate() {
-  if (navigator.storage?.estimate) {
-    const est = await navigator.storage.estimate();
-    document.getElementById("storageEst").textContent = `${formatBytes(est.usage || 0)} used`;
-  }
-}
-
+function formatBytes(n) { if (!n) return "0 B"; const u = ["B","KB","MB","GB"], i = Math.min(Math.floor(Math.log(n)/Math.log(1024)), 3); return (n/Math.pow(1024,i)).toFixed(i===0?0:1)+" "+u[i]; }
+function triggerDownload(blob, fn) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = fn; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1500); }
+async function updateStorageEstimate() { if (navigator.storage?.estimate) document.getElementById("storageEst").textContent = `${formatBytes((await navigator.storage.estimate()).usage || 0)} used`; }
 function syncSliders() {
-  document.getElementById("rngRam").value = prefs.ramMb;
-  document.getElementById("lblRam").textContent = `${prefs.ramMb} MB`;
-  document.getElementById("rngVram").value = prefs.vramMb;
-  document.getElementById("lblVram").textContent = `${prefs.vramMb} MB`;
-  document.getElementById("rngCpu").value = prefs.cpuPct;
-  document.getElementById("lblCpu").textContent = `${prefs.cpuPct}%`;
+  document.getElementById("rngRam").value = prefs.ramMb; document.getElementById("lblRam").textContent = `${prefs.ramMb} MB`;
+  document.getElementById("rngVram").value = prefs.vramMb; document.getElementById("lblVram").textContent = `${prefs.vramMb} MB`;
+  document.getElementById("rngCpu").value = prefs.cpuPct; document.getElementById("lblCpu").textContent = `${prefs.cpuPct}%`;
+  document.getElementById("diskSizeSel").value = String(prefs.diskSizeMb);
+  document.getElementById("wssUrl").value = prefs.wssUrl || "";
 }
 
 document.getElementById("rngRam").oninput = (e) => { prefs.ramMb = +e.target.value; syncSliders(); savePrefs(); };
 document.getElementById("rngVram").oninput = (e) => { prefs.vramMb = +e.target.value; syncSliders(); savePrefs(); };
 document.getElementById("rngCpu").oninput = (e) => { prefs.cpuPct = +e.target.value; syncSliders(); savePrefs(); };
+document.getElementById("wssUrl").onchange = (e) => { prefs.wssUrl = e.target.value.trim(); savePrefs(); };
+document.getElementById("btnNetTest").onclick = () => {
+  const url = document.getElementById("wssUrl").value.trim(), s = document.getElementById("netState");
+  if (!url) { s.textContent = "Enter wss:// URL"; return; }
+  s.textContent = "Testing…";
+  try { const ws = new WebSocket(url); ws.onopen = () => { s.textContent = "Connected ✓"; ws.close(); }; ws.onerror = () => { s.textContent = "Failed"; }; } catch { s.textContent = "Invalid URL"; }
+};
+document.getElementById("btnMountDisk").onclick = () => OsDisk.format(+document.getElementById("diskSizeSel").value);
+document.getElementById("btnWipeDisk").onclick = () => OsDisk.wipe();
+document.getElementById("btnScreenshot").onclick = () => canvas.toBlob((b) => b && triggerDownload(b, `rv64-screen-${Date.now()}.png`));
+document.getElementById("btnFullscreen").onclick = () => (!document.fullscreenElement ? document.getElementById("monitorStage").requestFullscreen?.() : document.exitFullscreen?.());
 
-const dz = document.getElementById("isoDropzone");
-const isoIn = document.getElementById("isoFileInput");
-dz.onclick = () => isoIn.click();
-isoIn.onchange = (e) => { if (e.target.files[0]) handleIsoFile(e.target.files[0]); e.target.value = ""; };
-dz.ondragover = (e) => { e.preventDefault(); dz.classList.add("drag"); };
-dz.ondragleave = () => dz.classList.remove("drag");
-dz.ondrop = (e) => { e.preventDefault(); dz.classList.remove("drag"); if (e.dataTransfer.files[0]) handleIsoFile(e.dataTransfer.files[0]); };
+const tabSplit = document.getElementById("tabSplit"), tabScreen = document.getElementById("tabScreen"), tabConsole = document.getElementById("tabConsole");
+const monitorStage = document.getElementById("monitorStage"), termWrap = document.getElementById("termWrap");
+const setViewMode = (m) => {
+  [tabSplit, tabScreen, tabConsole].forEach((b) => b.classList.remove("active"));
+  if (m === "split") { tabSplit.classList.add("active"); monitorStage.classList.remove("hidden"); termWrap.classList.remove("hidden"); }
+  if (m === "screen") { tabScreen.classList.add("active"); monitorStage.classList.remove("hidden"); termWrap.classList.add("hidden"); }
+  if (m === "console") { tabConsole.classList.add("active"); monitorStage.classList.add("hidden"); termWrap.classList.remove("hidden"); }
+};
+tabSplit.onclick = () => setViewMode("split"); tabScreen.onclick = () => setViewMode("screen"); tabConsole.onclick = () => setViewMode("console");
+
+const dz = document.getElementById("isoDropzone"), isoIn = document.getElementById("isoFileInput");
+dz.onclick = () => isoIn.click(); isoIn.onchange = (e) => { e.target.files[0] && handleIsoFile(e.target.files[0]); e.target.value = ""; };
+dz.ondragover = (e) => { e.preventDefault(); dz.classList.add("drag"); }; dz.ondragleave = () => dz.classList.remove("drag");
+dz.ondrop = (e) => { e.preventDefault(); dz.classList.remove("drag"); e.dataTransfer.files[0] && handleIsoFile(e.dataTransfer.files[0]); };
 
 document.getElementById("btnBoot").onclick = bootVm;
 document.getElementById("btnReset").onclick = resetVm;
 document.getElementById("btnClearTerm").onclick = () => (termEl.textContent = "");
 document.getElementById("btnExportSave").onclick = exportSave;
-document.getElementById("importSaveInput").onchange = (e) => { if (e.target.files[0]) importSave(e.target.files[0]); e.target.value = ""; };
-
-document.getElementById("btnVfsUp").onclick = () => {
-  prefs.cwd = parentPath(prefs.cwd);
-  savePrefs();
-  renderVfs();
-};
-
-document.getElementById("btnNewFile").onclick = async () => {
-  const name = document.getElementById("vfsNewName").value.trim();
-  if (!name) return;
-  const p = joinPath(prefs.cwd, name);
-  await idbPut("vfs", { path: p, type: "file", parent: parentPath(p), name: p.split("/").pop(), mime: "text/plain", data: "", size: 0, updatedAt: Date.now() });
-  document.getElementById("vfsNewName").value = "";
-  renderVfs();
-};
-
-document.getElementById("btnNewDir").onclick = async () => {
-  const name = document.getElementById("vfsNewName").value.trim();
-  if (!name) return;
-  const p = joinPath(prefs.cwd, name);
-  await idbPut("vfs", { path: p, type: "dir", parent: parentPath(p), name: p.split("/").pop(), updatedAt: Date.now() });
-  document.getElementById("vfsNewName").value = "";
-  renderVfs();
-};
-
+document.getElementById("importSaveInput").onchange = (e) => { e.target.files[0] && importSave(e.target.files[0]); e.target.value = ""; };
+document.getElementById("btnVfsUp").onclick = () => { prefs.cwd = parentPath(prefs.cwd); savePrefs(); renderVfs(); };
+document.getElementById("btnNewFile").onclick = async () => { const n = document.getElementById("vfsNewName").value.trim(); if (!n) return; const p = joinPath(prefs.cwd, n); await idbPut("vfs", { path: p, type: "file", parent: parentPath(p), name: p.split("/").pop(), mime: "text/plain", data: "", size: 0, updatedAt: Date.now() }); document.getElementById("vfsNewName").value = ""; renderVfs(); };
+document.getElementById("btnNewDir").onclick = async () => { const n = document.getElementById("vfsNewName").value.trim(); if (!n) return; const p = joinPath(prefs.cwd, n); await idbPut("vfs", { path: p, type: "dir", parent: parentPath(p), name: p.split("/").pop(), updatedAt: Date.now() }); document.getElementById("vfsNewName").value = ""; renderVfs(); };
 document.getElementById("vfsUploadInput").onchange = async (e) => {
-  for (const file of e.target.files) {
-    const p = joinPath(prefs.cwd, file.name);
-    const isText = file.type.startsWith("text/") || /\.(txt|md|json|js|html|css|sh|py|rs|toml|yml|yaml)$/i.test(file.name);
-    await idbPut("vfs", {
-      path: p,
-      type: "file",
-      parent: parentPath(p),
-      name: file.name,
-      mime: file.type || "application/octet-stream",
-      data: isText ? await file.text() : file,
-      size: file.size,
-      updatedAt: Date.now()
-    });
+  for (const f of e.target.files) {
+    const p = joinPath(prefs.cwd, f.name), isT = f.type.startsWith("text/") || /\.(txt|md|json|js|html|css|sh|py|rs|toml|yml|yaml)$/i.test(f.name);
+    await idbPut("vfs", { path: p, type: "file", parent: parentPath(p), name: f.name, mime: f.type || "application/octet-stream", data: isT ? await f.text() : f, size: f.size, updatedAt: Date.now() });
   }
-  e.target.value = "";
-  renderVfs();
-  updateStorageEstimate();
+  e.target.value = ""; renderVfs(); updateStorageEstimate();
 };
+termInput.onkeydown = async (e) => { if (e.key === "Enter") { const v = termInput.value; termInput.value = ""; await runCommand(v); } };
 
-termInput.onkeydown = async (e) => {
-  if (e.key === "Enter") {
-    const v = termInput.value;
-    termInput.value = "";
-    await runCommand(v);
-  }
-};
-
-/* ---------------- Init ---------------- */
 (async () => {
-  syncSliders();
-  await openDb();
-  await ensureSeedVfs();
-  await renderIsos();
-  await renderVfs();
-  await updateStorageEstimate();
-  await tryLoadWasm();
-  termLog("[ready] RV64 Wasm VM Studio initialized. Upload an ISO/IMG or type 'help'.");
+  syncSliders(); await openDb(); await ensureSeedVfs(); await renderIsos(); await renderVfs(); await refreshDiskStats(); await updateStorageEstimate(); await tryLoadWasm();
+  if (wasmMod) { const c = new wasmMod.VmConfig(prefs.ramMb, prefs.vramMb, prefs.cpuPct); vmInstance = new wasmMod.Rv64Vm(c); paintWasmFramebuffer(); }
+  termLog("[ready] RV64 Wasm VM Studio initialized.");
 })();
 </script>
 </body>

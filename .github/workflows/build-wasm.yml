@@ -70,13 +70,16 @@ jobs:
           tar -xzf tinyemu.tar.gz
           cd tinyemu-2019-12-21
 
-          # Patch legacy Emscripten flags for 3.1.51
-          sed -i 's/-s BINARYEN_TRAP_MODE=clamp//g' Makefile.js
+          # Patch legacy Emscripten flags for 3.1.51 and enable clear abort assertions
+          sed -i 's/-s BINARYEN_TRAP_MODE=clamp/-s ASSERTIONS=1/g' Makefile.js
           sed -i 's/EXTRA_EXPORTED_RUNTIME_METHODS/EXPORTED_RUNTIME_METHODS/g' Makefile.js
 
           make -f Makefile.js js/riscvemu64-wasm.js
           cp -f js/riscvemu64-wasm.js "${{ github.workspace }}/web/tinyemu/"
           cp -f js/riscvemu64-wasm.wasm "${{ github.workspace }}/web/tinyemu/"
+
+          # Fetch Bellard's riscv64 BIOS (bbl64.bin) so TinyEMU has a bootloader
+          curl -fsSL https://bellard.org/jslinux/bbl64.bin -o "${{ github.workspace }}/web/tinyemu/bbl64.bin" || true
           ls -lh "${{ github.workspace }}/web/tinyemu/"
 
       # -------- Generate engine-manifest.json --------
@@ -84,13 +87,16 @@ jobs:
         run: |
           HAS_RV64=false
           HAS_TEMU=false
+          HAS_BBL=false
           [ -f "${{ github.workspace }}/web/pkg/rv64_core.js" ] && HAS_RV64=true
           [ -f "${{ github.workspace }}/web/tinyemu/riscvemu64-wasm.js" ] && HAS_TEMU=true
+          [ -f "${{ github.workspace }}/web/tinyemu/bbl64.bin" ] && HAS_BBL=true
           cat <<EOF > "${{ github.workspace }}/web/engine-manifest.json"
           {
             "target": "${{ steps.sel.outputs.engine }}",
             "rv64_core": $HAS_RV64,
             "tinyemu": $HAS_TEMU,
+            "bbl64": $HAS_BBL,
             "built_at": "$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
           }
           EOF

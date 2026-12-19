@@ -1,0 +1,896 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>RV64 Wasm VM Studio</title>
+<style>
+  :root {
+    --bg: #0b0e14;
+    --panel: #121722;
+    --panel-2: #181f2e;
+    --border: #263046;
+    --text: #e6edf7;
+    --muted: #8b9bb4;
+    --accent: #38bdf8;
+    --ok: #34d399;
+    --warn: #fbbf24;
+    --danger: #f87171;
+    --mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+  }
+  * { box-sizing: border-box; }
+  body {
+    margin: 0; font-family: system-ui, -apple-system, sans-serif;
+    background: var(--bg); color: var(--text); height: 100vh;
+    display: flex; flex-direction: column; overflow: hidden;
+  }
+  header {
+    display: flex; align-items: center; justify-content: space-between;
+    padding: 10px 16px; background: var(--panel); border-bottom: 1px solid var(--border);
+    gap: 12px; flex-wrap: wrap;
+  }
+  .brand { display: flex; align-items: center; gap: 10px; font-weight: 700; letter-spacing: .3px; }
+  .pill {
+    font-size: 11px; padding: 2px 8px; border-radius: 999px;
+    border: 1px solid var(--border); background: var(--panel-2); color: var(--muted);
+    font-family: var(--mono);
+  }
+  .pill.ok { color: var(--ok); border-color: rgba(52,211,153,.35); }
+  .toolbar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  button, .btn {
+    background: var(--panel-2); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 6px 11px; font-size: 12px; cursor: pointer;
+    transition: .12s; display: inline-flex; align-items: center; gap: 6px;
+  }
+  button:hover, .btn:hover { border-color: var(--accent); color: #fff; }
+  button.primary { background: #0c4a6e; border-color: var(--accent); color: #e0f2fe; }
+  button.danger { border-color: rgba(248,113,113,.45); color: var(--danger); }
+  main {
+    flex: 1; display: grid; grid-template-columns: 300px 1fr 340px;
+    min-height: 0;
+  }
+  @media (max-width: 1100px) {
+    main { grid-template-columns: 1fr; overflow: auto; }
+  }
+  .pane {
+    display: flex; flex-direction: column; min-height: 0;
+    border-right: 1px solid var(--border); background: var(--panel);
+  }
+  .pane:last-child { border-right: none; }
+  .pane-head {
+    padding: 9px 12px; font-size: 12px; font-weight: 600; text-transform: uppercase;
+    letter-spacing: .6px; color: var(--muted); border-bottom: 1px solid var(--border);
+    display: flex; align-items: center; justify-content: space-between;
+  }
+  .pane-body { padding: 12px; overflow: auto; flex: 1; display: flex; flex-direction: column; gap: 12px; }
+  .card {
+    background: var(--panel-2); border: 1px solid var(--border); border-radius: 8px; padding: 10px;
+  }
+  .dropzone {
+    border: 1.5px dashed var(--border); border-radius: 8px; padding: 14px; text-align: center;
+    cursor: pointer; transition: .15s; font-size: 12px; color: var(--muted);
+  }
+  .dropzone:hover, .dropzone.drag { border-color: var(--accent); background: rgba(56,189,248,.07); color: var(--text); }
+  .slider-row { display: flex; flex-direction: column; gap: 4px; margin-bottom: 10px; }
+  .slider-row label { display: flex; justify-content: space-between; font-size: 12px; }
+  .slider-row input[type="range"] { width: 100%; accent-color: var(--accent); }
+  .iso-item {
+    display: flex; justify-content: space-between; align-items: center; gap: 6px;
+    padding: 7px 8px; border: 1px solid var(--border); border-radius: 6px;
+    background: var(--bg); font-size: 12px; margin-top: 6px;
+  }
+  .iso-item.active { border-color: var(--accent); }
+  .term-wrap {
+    flex: 1; display: flex; flex-direction: column; background: #070a0f; min-height: 300px;
+  }
+  #terminal {
+    flex: 1; padding: 12px; font-family: var(--mono); font-size: 13px; line-height: 1.45;
+    color: #d6e4f0; overflow-y: auto; white-space: pre-wrap; word-break: break-word;
+  }
+  .term-input-row {
+    display: flex; border-top: 1px solid var(--border); background: #0b1018; padding: 6px 10px; gap: 8px;
+    align-items: center; font-family: var(--mono); font-size: 13px;
+  }
+  #termInput {
+    flex: 1; background: transparent; border: none; color: #fff; outline: none;
+    font-family: var(--mono); font-size: 13px;
+  }
+  .vfs-path {
+    font-family: var(--mono); font-size: 12px; color: var(--accent);
+    background: var(--bg); padding: 6px 8px; border-radius: 6px; border: 1px solid var(--border);
+    display: flex; justify-content: space-between; align-items: center;
+  }
+  .vfs-list { display: flex; flex-direction: column; gap: 4px; }
+  .vfs-row {
+    display: flex; align-items: center; justify-content: space-between; gap: 6px;
+    padding: 6px 8px; border-radius: 6px; background: var(--bg); border: 1px solid transparent;
+    font-size: 12px; cursor: pointer;
+  }
+  .vfs-row:hover { border-color: var(--border); }
+  .vfs-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+  textarea.editor {
+    width: 100%; min-height: 130px; background: #070a0f; color: #e6edf7;
+    border: 1px solid var(--border); border-radius: 6px; padding: 8px;
+    font-family: var(--mono); font-size: 12px; resize: vertical;
+  }
+  .tiny { font-size: 11px; color: var(--muted); }
+  .row { display: flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+  input[type="text"] {
+    background: var(--bg); color: var(--text); border: 1px solid var(--border);
+    border-radius: 6px; padding: 5px 8px; font-size: 12px; outline: none;
+  }
+  input[type="text"]:focus { border-color: var(--accent); }
+  .status-bar {
+    padding: 5px 14px; font-size: 11px; font-family: var(--mono); color: var(--muted);
+    background: var(--panel); border-top: 1px solid var(--border);
+    display: flex; justify-content: space-between; flex-wrap: wrap; gap: 8px;
+  }
+</style>
+</head>
+<body>
+
+<header>
+  <div class="brand">
+    <span>RV64 Wasm VM Studio</span>
+    <span id="wasmBadge" class="pill">Wasm: checking…</span>
+    <span id="vmStateBadge" class="pill">STOPPED</span>
+  </div>
+  <div class="toolbar">
+    <button class="primary" id="btnBoot">Boot VM</button>
+    <button id="btnReset">Reset</button>
+    <button id="btnExportSave">Export Save</button>
+    <label class="btn">Import Save <input type="file" id="importSaveInput" accept=".json" hidden /></label>
+    <label class="btn" title="Include raw ISO bytes in export?">
+      <input type="checkbox" id="chkIncludeIso" /> Include ISOs in Export
+    </label>
+  </div>
+</header>
+
+<main>
+  <!-- LEFT: ISO Uploader & Hardware Budget -->
+  <section class="pane">
+    <div class="pane-head">
+      <span>Distro ISO & Hardware</span>
+      <span id="storageEst" class="tiny">IDB ready</span>
+    </div>
+    <div class="pane-body">
+      <div class="dropzone" id="isoDropzone">
+        <strong>Drop .ISO / .IMG / .BIN</strong><br />
+        or click to upload a lightweight Linux distro<br />
+        <span class="tiny">Saved persistently in IndexedDB</span>
+        <input type="file" id="isoFileInput" accept=".iso,.img,.bin,.elf" hidden />
+      </div>
+
+      <div class="card">
+        <div class="tiny" style="margin-bottom:6px;font-weight:600;color:var(--text);">Saved Images (IndexedDB)</div>
+        <div id="isoList" class="tiny">No images uploaded yet.</div>
+      </div>
+
+      <div class="card">
+        <div class="tiny" style="margin-bottom:8px;font-weight:600;color:var(--text);">Hardware Allocation (localStorage)</div>
+
+        <div class="slider-row">
+          <label><span>Guest System RAM</span><strong id="lblRam">512 MB</strong></label>
+          <input type="range" id="rngRam" min="64" max="1024" step="64" value="512" />
+        </div>
+
+        <div class="slider-row">
+          <label><span>VRAM / Scanout Pool</span><strong id="lblVram">128 MB</strong></label>
+          <input type="range" id="rngVram" min="16" max="512" step="16" value="128" />
+        </div>
+
+        <div class="slider-row" style="margin-bottom:0;">
+          <label><span>CPU Worker Budget</span><strong id="lblCpu">60%</strong></label>
+          <input type="range" id="rngCpu" min="10" max="95" step="5" value="60" />
+        </div>
+      </div>
+
+      <div class="card tiny">
+        <strong>Storage Split:</strong><br />
+        • <b>IndexedDB</b>: ISO/IMG blobs, VFS files, folders<br />
+        • <b>localStorage</b>: Sliders, active ISO ID, last path, UI prefs
+      </div>
+    </div>
+  </section>
+
+  <!-- CENTER: Terminal / Console -->
+  <section class="pane" style="background:#070a0f;">
+    <div class="pane-head" style="background:var(--panel);">
+      <span>VM Serial Console (type <code>help</code>)</span>
+      <button id="btnClearTerm" style="padding:2px 8px;font-size:11px;">Clear</button>
+    </div>
+    <div class="term-wrap">
+      <div id="terminal"></div>
+      <div class="term-input-row">
+        <span id="promptLabel" style="color:var(--ok);">rv64:/$</span>
+        <input type="text" id="termInput" placeholder="Enter command (ls, cd, mkdir, touch, cat, echo, rm, iso, boot, status, clear)..." autocomplete="off" />
+      </div>
+    </div>
+  </section>
+
+  <!-- RIGHT: Full VFS File Explorer -->
+  <section class="pane">
+    <div class="pane-head">
+      <span>VFS File Explorer</span>
+      <span class="tiny">IndexedDB</span>
+    </div>
+    <div class="pane-body">
+      <div class="vfs-path">
+        <span id="vfsCurrentPath">/</span>
+        <button id="btnVfsUp" style="padding:2px 7px;font-size:11px;">Up</button>
+      </div>
+
+      <div class="row">
+        <input type="text" id="vfsNewName" placeholder="file.txt or folder" style="flex:1;" />
+        <button id="btnNewFile">+ File</button>
+        <button id="btnNewDir">+ Dir</button>
+      </div>
+
+      <div class="row">
+        <label class="btn" style="flex:1;justify-content:center;">
+          Upload Host File to VFS
+          <input type="file" id="vfsUploadInput" multiple hidden />
+        </label>
+      </div>
+
+      <div id="vfsList" class="vfs-list"></div>
+
+      <div class="card" id="editorCard" style="display:none;margin-top:auto;">
+        <div class="row" style="justify-content:space-between;margin-bottom:6px;">
+          <strong id="editorTitle" class="tiny" style="color:var(--text);"></strong>
+          <div class="row">
+            <button id="btnEditorSave" class="primary" style="padding:3px 8px;font-size:11px;">Save</button>
+            <button id="btnEditorDownload" style="padding:3px 8px;font-size:11px;">DL</button>
+            <button id="btnEditorClose" style="padding:3px 8px;font-size:11px;">X</button>
+          </div>
+        </div>
+        <textarea id="editorArea" class="editor"></textarea>
+      </div>
+    </div>
+  </section>
+</main>
+
+<div class="status-bar">
+  <span id="statusLeft">Ready • IndexedDB VFS & ISO Vault active</span>
+  <span id="statusRight">Cycles: 0 | PC: 0x80000000</span>
+</div>
+
+<script type="module">
+/* ---------------- Small Prefs -> localStorage ---------------- */
+const PREFS_KEY = "rv64_wasm_vm_prefs_v1";
+const defaultPrefs = { ramMb: 512, vramMb: 128, cpuPct: 60, activeIsoId: null, cwd: "/" };
+let prefs = { ...defaultPrefs, ...JSON.parse(localStorage.getItem(PREFS_KEY) || "{}") };
+const savePrefs = () => localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
+
+/* ---------------- Big Data -> IndexedDB ---------------- */
+const DB_NAME = "rv64_wasm_vm_db";
+const DB_VERSION = 1;
+let db;
+
+function openDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, DB_VERSION);
+    req.onupgradeneeded = (e) => {
+      const d = e.target.result;
+      if (!d.objectStoreNames.contains("isos")) d.createObjectStore("isos", { keyPath: "id" });
+      if (!d.objectStoreNames.contains("vfs")) d.createObjectStore("vfs", { keyPath: "path" });
+    };
+    req.onsuccess = () => { db = req.result; resolve(db); };
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function idbPut(store, value) {
+  return new Promise((res, rej) => {
+    const tx = db.transaction(store, "readwrite");
+    tx.objectStore(store).put(value);
+    tx.oncomplete = () => res(value);
+    tx.onerror = () => rej(tx.error);
+  });
+}
+
+function idbGet(store, key) {
+  return new Promise((res, rej) => {
+    const tx = db.transaction(store, "readonly");
+    const r = tx.objectStore(store).get(key);
+    r.onsuccess = () => res(r.result);
+    r.onerror = () => rej(r.error);
+  });
+}
+
+function idbGetAll(store) {
+  return new Promise((res, rej) => {
+    const tx = db.transaction(store, "readonly");
+    const r = tx.objectStore(store).getAll();
+    r.onsuccess = () => res(r.result || []);
+    r.onerror = () => rej(r.error);
+  });
+}
+
+function idbDelete(store, key) {
+  return new Promise((res, rej) => {
+    const tx = db.transaction(store, "readwrite");
+    tx.objectStore(store).delete(key);
+    tx.oncomplete = () => res();
+    tx.onerror = () => rej(tx.error);
+  });
+}
+
+/* ---------------- Optional Wasm Core Loader ---------------- */
+let wasmMod = null;
+let vmInstance = null;
+let vmLoopTimer = null;
+
+async function tryLoadWasm() {
+  const badge = document.getElementById("wasmBadge");
+  try {
+    const mod = await import("./pkg/rv64_core.js");
+    await mod.default();
+    wasmMod = mod;
+    badge.textContent = "Wasm: LOADED";
+    badge.classList.add("ok");
+    termLog("[sys] Loaded compiled rv64_core.wasm successfully.");
+  } catch {
+    badge.textContent = "Wasm: JS Fallback";
+    termLog("[sys] ./pkg/rv64_core.js not built yet — running JS UI/VFS/ISO vault mode.");
+    termLog("[sys] Push this repo to GitHub to auto-build rv64_core.wasm via Actions.");
+  }
+}
+
+/* ---------------- Terminal UI ---------------- */
+const termEl = document.getElementById("terminal");
+const termInput = document.getElementById("termInput");
+const promptLabel = document.getElementById("promptLabel");
+
+function termLog(msg) {
+  termEl.textContent += msg + "\n";
+  termEl.scrollTop = termEl.scrollHeight;
+}
+
+function updatePrompt() {
+  promptLabel.textContent = `rv64:${prefs.cwd}$`;
+}
+
+/* ---------------- Path & VFS Helpers ---------------- */
+function normPath(p) {
+  const parts = p.split("/").filter(Boolean);
+  const stack = [];
+  for (const part of parts) {
+    if (part === ".") continue;
+    if (part === "..") stack.pop();
+    else stack.push(part);
+  }
+  return "/" + stack.join("/");
+}
+
+function joinPath(base, name) {
+  return name.startsWith("/") ? normPath(name) : normPath(base + "/" + name);
+}
+
+function parentPath(p) {
+  if (p === "/") return "/";
+  const idx = p.lastIndexOf("/");
+  return idx <= 0 ? "/" : p.slice(0, idx);
+}
+
+async function ensureSeedVfs() {
+  const root = await idbGet("vfs", "/");
+  if (!root) {
+    await idbPut("vfs", { path: "/", type: "dir", parent: null, name: "/", updatedAt: Date.now() });
+    await idbPut("vfs", { path: "/home", type: "dir", parent: "/", name: "home", updatedAt: Date.now() });
+    await idbPut("vfs", { path: "/boot", type: "dir", parent: "/", name: "boot", updatedAt: Date.now() });
+    await idbPut("vfs", {
+      path: "/home/README.txt",
+      type: "file",
+      parent: "/home",
+      name: "README.txt",
+      mime: "text/plain",
+      data: "Welcome to RV64 Wasm VM Studio!\nUpload a lightweight Linux .iso/.img on the left.\nEverything persists in IndexedDB.\n",
+      size: 109,
+      updatedAt: Date.now()
+    });
+  }
+}
+
+async function listDir(dirPath) {
+  const all = await idbGetAll("vfs");
+  return all
+    .filter((e) => e.parent === dirPath)
+    .sort((a, b) => (a.type === b.type ? a.name.localeCompare(b.name) : a.type === "dir" ? -1 : 1));
+}
+
+async function renderVfs() {
+  document.getElementById("vfsCurrentPath").textContent = prefs.cwd;
+  updatePrompt();
+  const list = document.getElementById("vfsList");
+  list.innerHTML = "";
+  const entries = await listDir(prefs.cwd);
+  if (!entries.length) {
+    list.innerHTML = `<div class="tiny" style="padding:6px;">(empty directory)</div>`;
+    return;
+  }
+  for (const entry of entries) {
+    const row = document.createElement("div");
+    row.className = "vfs-row";
+    const icon = entry.type === "dir" ? "📁" : "📄";
+    const sizeText = entry.type === "file" ? formatBytes(entry.size || 0) : "";
+    row.innerHTML = `
+      <span class="vfs-name">${icon} ${entry.name}</span>
+      <span class="tiny">${sizeText}</span>
+      <button style="padding:2px 6px;font-size:10px;" class="danger">Del</button>
+    `;
+    row.querySelector(".vfs-name").onclick = () => {
+      if (entry.type === "dir") {
+        prefs.cwd = entry.path;
+        savePrefs();
+        renderVfs();
+      } else {
+        openEditor(entry);
+      }
+    };
+    row.querySelector("button").onclick = async (e) => {
+      e.stopPropagation();
+      await deleteVfsRecursive(entry.path);
+      renderVfs();
+      updateStorageEstimate();
+    };
+    list.appendChild(row);
+  }
+}
+
+async function deleteVfsRecursive(targetPath) {
+  const all = await idbGetAll("vfs");
+  for (const item of all) {
+    if (item.path === targetPath || item.path.startsWith(targetPath + "/")) {
+      await idbDelete("vfs", item.path);
+    }
+  }
+}
+
+/* ---------------- File Editor ---------------- */
+let editingPath = null;
+function openEditor(entry) {
+  editingPath = entry.path;
+  document.getElementById("editorCard").style.display = "block";
+  document.getElementById("editorTitle").textContent = entry.path;
+  const area = document.getElementById("editorArea");
+  if (typeof entry.data === "string") {
+    area.value = entry.data;
+    area.disabled = false;
+  } else {
+    area.value = `[Binary file: ${formatBytes(entry.size || 0)} — click DL to download]`;
+    area.disabled = true;
+  }
+}
+
+document.getElementById("btnEditorClose").onclick = () => {
+  document.getElementById("editorCard").style.display = "none";
+  editingPath = null;
+};
+
+document.getElementById("btnEditorSave").onclick = async () => {
+  if (!editingPath) return;
+  const entry = await idbGet("vfs", editingPath);
+  if (!entry || typeof entry.data !== "string") return;
+  const text = document.getElementById("editorArea").value;
+  entry.data = text;
+  entry.size = new Blob([text]).size;
+  entry.updatedAt = Date.now();
+  await idbPut("vfs", entry);
+  termLog(`[vfs] Saved ${entry.path} (${formatBytes(entry.size)})`);
+  renderVfs();
+};
+
+document.getElementById("btnEditorDownload").onclick = async () => {
+  if (!editingPath) return;
+  const entry = await idbGet("vfs", editingPath);
+  if (!entry) return;
+  const blob = entry.data instanceof Blob
+    ? entry.data
+    : new Blob([entry.data || ""], { type: entry.mime || "application/octet-stream" });
+  triggerDownload(blob, entry.name);
+};
+
+/* ---------------- ISO Vault (IndexedDB) ---------------- */
+function inspectIsoFallback(bytes) {
+  if (bytes.length >= 0x8006) {
+    const sig = new TextDecoder().decode(bytes.slice(0x8001, 0x8006));
+    if (sig === "CD001") {
+      const vol = new TextDecoder().decode(bytes.slice(0x8028, 0x8048)).trim();
+      return { is_iso9660: true, volume_id: vol || "ISO9660" };
+    }
+  }
+  return { is_iso9660: false, format: "RAW/IMG" };
+}
+
+async function handleIsoFile(file) {
+  const id = `iso_${Date.now()}_${Math.random().toString(36).slice(2, 7)}`;
+  const headerBuf = new Uint8Array(await file.slice(0, Math.min(file.size, 0x8100)).arrayBuffer());
+  let meta;
+  if (wasmMod && wasmMod.inspect_iso_header) {
+    meta = JSON.parse(wasmMod.inspect_iso_header(headerBuf));
+  } else {
+    meta = inspectIsoFallback(headerBuf);
+  }
+  const record = {
+    id,
+    name: file.name,
+    size: file.size,
+    type: file.type || "application/octet-stream",
+    meta,
+    uploadedAt: Date.now(),
+    blob: file
+  };
+  await idbPut("isos", record);
+  prefs.activeIsoId = id;
+  savePrefs();
+  termLog(`[iso] Stored "${file.name}" (${formatBytes(file.size)}) in IndexedDB | meta=${JSON.stringify(meta)}`);
+  renderIsos();
+  updateStorageEstimate();
+}
+
+async function renderIsos() {
+  const list = document.getElementById("isoList");
+  const isos = await idbGetAll("isos");
+  if (!isos.length) {
+    list.innerHTML = `<span class="tiny">No images uploaded yet.</span>`;
+    return;
+  }
+  list.innerHTML = "";
+  for (const iso of isos.sort((a, b) => b.uploadedAt - a.uploadedAt)) {
+    const div = document.createElement("div");
+    div.className = "iso-item" + (iso.id === prefs.activeIsoId ? " active" : "");
+    const tag = iso.meta?.is_iso9660 ? `ISO9660 (${iso.meta.volume_id})` : (iso.meta?.format || "IMG");
+    div.innerHTML = `
+      <div style="overflow:hidden;flex:1;">
+        <div style="white-space:nowrap;overflow:hidden;text-overflow:ellipsis;font-weight:600;">${iso.name}</div>
+        <div class="tiny">${formatBytes(iso.size)} • ${tag}</div>
+      </div>
+      <div class="row">
+        <button style="padding:2px 6px;font-size:10px;" data-act="use">Use</button>
+        <button style="padding:2px 6px;font-size:10px;" class="danger" data-act="del">X</button>
+      </div>
+    `;
+    div.querySelector('[data-act="use"]').onclick = () => {
+      prefs.activeIsoId = iso.id;
+      savePrefs();
+      termLog(`[iso] Selected active boot image: ${iso.name}`);
+      renderIsos();
+    };
+    div.querySelector('[data-act="del"]').onclick = async () => {
+      await idbDelete("isos", iso.id);
+      if (prefs.activeIsoId === iso.id) { prefs.activeIsoId = null; savePrefs(); }
+      renderIsos();
+      updateStorageEstimate();
+    };
+    list.appendChild(div);
+  }
+}
+
+/* ---------------- Boot / Reset VM ---------------- */
+let simCycles = 0;
+let simRunning = false;
+
+async function bootVm() {
+  const activeIso = prefs.activeIsoId ? await idbGet("isos", prefs.activeIsoId) : null;
+  document.getElementById("vmStateBadge").textContent = "RUNNING";
+  document.getElementById("vmStateBadge").classList.add("ok");
+
+  if (wasmMod) {
+    const cfg = new wasmMod.VmConfig(prefs.ramMb, prefs.vramMb, prefs.cpuPct);
+    vmInstance = new wasmMod.Rv64Vm(cfg);
+    if (activeIso) vmInstance.load_image_meta(activeIso.name, activeIso.size);
+    termLog(vmInstance.start());
+  } else {
+    simRunning = true;
+    termLog(`[js-fallback] Booting VM stub | RAM=${prefs.ramMb}MB VRAM=${prefs.vramMb}MB CPU=${prefs.cpuPct}% Image=${activeIso ? activeIso.name : "none"}`);
+  }
+
+  if (vmLoopTimer) clearInterval(vmLoopTimer);
+  vmLoopTimer = setInterval(() => {
+    const budget = Math.floor(prefs.cpuPct * 5000);
+    if (wasmMod && vmInstance) {
+      const c = vmInstance.step_batch(budget);
+      document.getElementById("statusRight").textContent = `Cycles: ${c.toLocaleString()} | PC: 0x80000000`;
+    } else if (simRunning) {
+      simCycles += budget;
+      document.getElementById("statusRight").textContent = `Cycles: ${simCycles.toLocaleString()} | PC: 0x80000000`;
+    }
+  }, 500);
+}
+
+function resetVm() {
+  if (vmLoopTimer) clearInterval(vmLoopTimer);
+  simRunning = false;
+  simCycles = 0;
+  if (vmInstance) vmInstance.reset();
+  document.getElementById("vmStateBadge").textContent = "STOPPED";
+  document.getElementById("vmStateBadge").classList.remove("ok");
+  document.getElementById("statusRight").textContent = `Cycles: 0 | PC: 0x80000000`;
+  termLog("[sys] VM reset.");
+}
+
+/* ---------------- Save Export / Import ---------------- */
+function blobToBase64(blob) {
+  return new Promise((res, rej) => {
+    const r = new FileReader();
+    r.onload = () => res(r.result.split(",")[1]);
+    r.onerror = () => rej(r.error);
+    r.readAsDataURL(blob);
+  });
+}
+
+function base64ToBlob(b64, type = "application/octet-stream") {
+  const bin = atob(b64);
+  const bytes = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+  return new Blob([bytes], { type });
+}
+
+async function exportSave() {
+  const includeIso = document.getElementById("chkIncludeIso").checked;
+  const vfsAll = await idbGetAll("vfs");
+  const isosAll = await idbGetAll("isos");
+
+  const vfsOut = [];
+  for (const item of vfsAll) {
+    if (item.data instanceof Blob) {
+      vfsOut.push({ ...item, data: await blobToBase64(item.data), isBase64: true });
+    } else {
+      vfsOut.push(item);
+    }
+  }
+
+  const isosOut = [];
+  for (const iso of isosAll) {
+    if (includeIso && iso.blob instanceof Blob) {
+      isosOut.push({ ...iso, blobBase64: await blobToBase64(iso.blob), blob: undefined });
+    } else {
+      isosOut.push({ ...iso, blob: undefined });
+    }
+  }
+
+  const payload = {
+    schema: "rv64_wasm_vm_save_v1",
+    exportedAt: new Date().toISOString(),
+    prefs,
+    vfs: vfsOut,
+    isos: isosOut
+  };
+  const blob = new Blob([JSON.stringify(payload, null, 2)], { type: "application/json" });
+  triggerDownload(blob, `rv64-vm-save-${Date.now()}.json`);
+  termLog(`[save] Exported save (${formatBytes(blob.size)}) | VFS=${vfsOut.length} ISOs=${isosOut.length}`);
+}
+
+async function importSave(file) {
+  const text = await file.text();
+  const payload = JSON.parse(text);
+  if (payload.schema !== "rv64_wasm_vm_save_v1") {
+    termLog("[save] Invalid save file schema.");
+    return;
+  }
+  if (payload.prefs) {
+    prefs = { ...defaultPrefs, ...payload.prefs };
+    savePrefs();
+    syncSliders();
+  }
+  for (const item of payload.vfs || []) {
+    const rec = { ...item };
+    if (rec.isBase64) {
+      rec.data = base64ToBlob(rec.data, rec.mime);
+      delete rec.isBase64;
+    }
+    await idbPut("vfs", rec);
+  }
+  for (const iso of payload.isos || []) {
+    if (iso.blobBase64) {
+      const rec = { ...iso, blob: base64ToBlob(iso.blobBase64, iso.type) };
+      delete rec.blobBase64;
+      await idbPut("isos", rec);
+    }
+  }
+  termLog(`[save] Imported "${file.name}" successfully.`);
+  renderVfs();
+  renderIsos();
+  updateStorageEstimate();
+}
+
+/* ---------------- Terminal Commands ---------------- */
+async function runCommand(raw) {
+  const line = raw.trim();
+  if (!line) return;
+  termLog(`rv64:${prefs.cwd}$ ${line}`);
+  const [cmd, ...args] = line.split(/\s+/);
+
+  switch (cmd) {
+    case "help":
+      termLog("Commands: help, ls, cd <dir>, pwd, mkdir <dir>, touch <file>, cat <file>, echo <text> > <file>, rm <path>, iso, boot, reset, status, clear");
+      break;
+    case "pwd":
+      termLog(prefs.cwd);
+      break;
+    case "ls": {
+      const items = await listDir(args[0] ? joinPath(prefs.cwd, args[0]) : prefs.cwd);
+      termLog(items.length ? items.map((i) => (i.type === "dir" ? i.name + "/" : i.name)).join("  ") : "(empty)");
+      break;
+    }
+    case "cd": {
+      const target = args[0] ? joinPath(prefs.cwd, args[0]) : "/";
+      const node = await idbGet("vfs", target);
+      if (!node || node.type !== "dir") termLog(`cd: no such directory: ${target}`);
+      else { prefs.cwd = target; savePrefs(); renderVfs(); }
+      break;
+    }
+    case "mkdir": {
+      if (!args[0]) return termLog("usage: mkdir <name>");
+      const p = joinPath(prefs.cwd, args[0]);
+      await idbPut("vfs", { path: p, type: "dir", parent: parentPath(p), name: p.split("/").pop(), updatedAt: Date.now() });
+      renderVfs();
+      break;
+    }
+    case "touch": {
+      if (!args[0]) return termLog("usage: touch <name>");
+      const p = joinPath(prefs.cwd, args[0]);
+      await idbPut("vfs", { path: p, type: "file", parent: parentPath(p), name: p.split("/").pop(), mime: "text/plain", data: "", size: 0, updatedAt: Date.now() });
+      renderVfs();
+      break;
+    }
+    case "cat": {
+      if (!args[0]) return termLog("usage: cat <file>");
+      const p = joinPath(prefs.cwd, args[0]);
+      const node = await idbGet("vfs", p);
+      if (!node || node.type !== "file") termLog(`cat: not a file: ${p}`);
+      else termLog(typeof node.data === "string" ? node.data : `[binary ${formatBytes(node.size || 0)}]`);
+      break;
+    }
+    case "echo": {
+      const full = args.join(" ");
+      const redir = full.match(/^(.*?)\s*>\s*(\S+)$/);
+      if (redir) {
+        const p = joinPath(prefs.cwd, redir[2]);
+        const txt = redir[1];
+        await idbPut("vfs", { path: p, type: "file", parent: parentPath(p), name: p.split("/").pop(), mime: "text/plain", data: txt + "\n", size: txt.length + 1, updatedAt: Date.now() });
+        renderVfs();
+      } else termLog(full);
+      break;
+    }
+    case "rm": {
+      if (!args[0]) return termLog("usage: rm <path>");
+      const p = joinPath(prefs.cwd, args[0]);
+      if (p === "/") return termLog("rm: refusing to delete /");
+      await deleteVfsRecursive(p);
+      renderVfs();
+      break;
+    }
+    case "iso": {
+      const isos = await idbGetAll("isos");
+      if (!isos.length) termLog("(no ISOs uploaded)");
+      else isos.forEach((i) => termLog(`${i.id === prefs.activeIsoId ? "*" : " "} ${i.name} (${formatBytes(i.size)})`));
+      break;
+    }
+    case "boot": await bootVm(); break;
+    case "reset": resetVm(); break;
+    case "status":
+      termLog(vmInstance ? vmInstance.status_json() : JSON.stringify({ running: simRunning, cycles: simCycles, ram_mb: prefs.ramMb, vram_mb: prefs.vramMb, cpu_pct: prefs.cpuPct }));
+      break;
+    case "clear": termEl.textContent = ""; break;
+    default: termLog(`unknown command: ${cmd}`);
+  }
+}
+
+/* ---------------- Utilities & Wire Events ---------------- */
+function formatBytes(n) {
+  if (!n) return "0 B";
+  const u = ["B", "KB", "MB", "GB"];
+  const i = Math.min(Math.floor(Math.log(n) / Math.log(1024)), u.length - 1);
+  return (n / Math.pow(1024, i)).toFixed(i === 0 ? 0 : 1) + " " + u[i];
+}
+
+function triggerDownload(blob, filename) {
+  const a = document.createElement("a");
+  a.href = URL.createObjectURL(blob);
+  a.download = filename;
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 1500);
+}
+
+async function updateStorageEstimate() {
+  if (navigator.storage?.estimate) {
+    const est = await navigator.storage.estimate();
+    document.getElementById("storageEst").textContent = `${formatBytes(est.usage || 0)} used`;
+  }
+}
+
+function syncSliders() {
+  document.getElementById("rngRam").value = prefs.ramMb;
+  document.getElementById("lblRam").textContent = `${prefs.ramMb} MB`;
+  document.getElementById("rngVram").value = prefs.vramMb;
+  document.getElementById("lblVram").textContent = `${prefs.vramMb} MB`;
+  document.getElementById("rngCpu").value = prefs.cpuPct;
+  document.getElementById("lblCpu").textContent = `${prefs.cpuPct}%`;
+}
+
+document.getElementById("rngRam").oninput = (e) => { prefs.ramMb = +e.target.value; syncSliders(); savePrefs(); };
+document.getElementById("rngVram").oninput = (e) => { prefs.vramMb = +e.target.value; syncSliders(); savePrefs(); };
+document.getElementById("rngCpu").oninput = (e) => { prefs.cpuPct = +e.target.value; syncSliders(); savePrefs(); };
+
+const dz = document.getElementById("isoDropzone");
+const isoIn = document.getElementById("isoFileInput");
+dz.onclick = () => isoIn.click();
+isoIn.onchange = (e) => { if (e.target.files[0]) handleIsoFile(e.target.files[0]); e.target.value = ""; };
+dz.ondragover = (e) => { e.preventDefault(); dz.classList.add("drag"); };
+dz.ondragleave = () => dz.classList.remove("drag");
+dz.ondrop = (e) => { e.preventDefault(); dz.classList.remove("drag"); if (e.dataTransfer.files[0]) handleIsoFile(e.dataTransfer.files[0]); };
+
+document.getElementById("btnBoot").onclick = bootVm;
+document.getElementById("btnReset").onclick = resetVm;
+document.getElementById("btnClearTerm").onclick = () => (termEl.textContent = "");
+document.getElementById("btnExportSave").onclick = exportSave;
+document.getElementById("importSaveInput").onchange = (e) => { if (e.target.files[0]) importSave(e.target.files[0]); e.target.value = ""; };
+
+document.getElementById("btnVfsUp").onclick = () => {
+  prefs.cwd = parentPath(prefs.cwd);
+  savePrefs();
+  renderVfs();
+};
+
+document.getElementById("btnNewFile").onclick = async () => {
+  const name = document.getElementById("vfsNewName").value.trim();
+  if (!name) return;
+  const p = joinPath(prefs.cwd, name);
+  await idbPut("vfs", { path: p, type: "file", parent: parentPath(p), name: p.split("/").pop(), mime: "text/plain", data: "", size: 0, updatedAt: Date.now() });
+  document.getElementById("vfsNewName").value = "";
+  renderVfs();
+};
+
+document.getElementById("btnNewDir").onclick = async () => {
+  const name = document.getElementById("vfsNewName").value.trim();
+  if (!name) return;
+  const p = joinPath(prefs.cwd, name);
+  await idbPut("vfs", { path: p, type: "dir", parent: parentPath(p), name: p.split("/").pop(), updatedAt: Date.now() });
+  document.getElementById("vfsNewName").value = "";
+  renderVfs();
+};
+
+document.getElementById("vfsUploadInput").onchange = async (e) => {
+  for (const file of e.target.files) {
+    const p = joinPath(prefs.cwd, file.name);
+    const isText = file.type.startsWith("text/") || /\.(txt|md|json|js|html|css|sh|py|rs|toml|yml|yaml)$/i.test(file.name);
+    await idbPut("vfs", {
+      path: p,
+      type: "file",
+      parent: parentPath(p),
+      name: file.name,
+      mime: file.type || "application/octet-stream",
+      data: isText ? await file.text() : file,
+      size: file.size,
+      updatedAt: Date.now()
+    });
+  }
+  e.target.value = "";
+  renderVfs();
+  updateStorageEstimate();
+};
+
+termInput.onkeydown = async (e) => {
+  if (e.key === "Enter") {
+    const v = termInput.value;
+    termInput.value = "";
+    await runCommand(v);
+  }
+};
+
+/* ---------------- Init ---------------- */
+(async () => {
+  syncSliders();
+  await openDb();
+  await ensureSeedVfs();
+  await renderIsos();
+  await renderVfs();
+  await updateStorageEstimate();
+  await tryLoadWasm();
+  termLog("[ready] RV64 Wasm VM Studio initialized. Upload an ISO/IMG or type 'help'.");
+})();
+</script>
+</body>
+</html>

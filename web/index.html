@@ -232,7 +232,7 @@
 </main>
 
 <div class="status-bar">
-  <span id="statusLeft">Ready • Dual Engine Swapper + Chunked ISO Converter + Sparse OS Disk + VFS</span>
+  <span id="statusLeft">Ready • Dual Engine Swapper + TinyEMU Auto-CFG Loader + Sparse OS Disk + VFS</span>
   <span id="statusRight">Cycles: 0 | PC: 0x80000000</span>
 </div>
 
@@ -297,6 +297,11 @@ let wasmMod = null, vmInstance = null, tinyemuReady = false;
 let rafId = null, vmRunning = false, simCycles = 0;
 let fbFrames = 0, lastFpsTime = performance.now(), activeIsoName = "";
 const consoleLines = [];
+const activeBlobUrls = [];
+
+function revokeTempBlobUrls() {
+  while (activeBlobUrls.length) URL.revokeObjectURL(activeBlobUrls.pop());
+}
 
 function pushScreenLine(line) {
   for (const part of String(line).split("\n")) consoleLines.push(part);
@@ -493,7 +498,7 @@ async function renderIsos() {
   }
 }
 
-/* ---------------- Boot / Reset ---------------- */
+/* ---------------- Boot / Reset (with TinyEMU .cfg Auto-Loader) ---------------- */
 async function bootVm() {
   const activeIso = prefs.activeIsoId ? await idbGet("isos", prefs.activeIsoId) : null;
   activeIsoName = activeIso ? activeIso.name : "";
@@ -503,9 +508,57 @@ async function bootVm() {
   document.getElementById("vmStateBadge").classList.add("ok");
 
   if (prefs.engine === "tinyemu") {
-    termLog(tinyemuReady
-      ? `[tinyemu] Engine loaded. Use "Convert Active ISO" or attach a TinyEMU .cfg + kernel/rootfs pair.`
-      : `[tinyemu] Build TinyEMU first via Actions → Run workflow → engine: tinyemu (or both).`);
+    if (!tinyemuReady) {
+      termLog("[tinyemu] Build TinyEMU first via Actions → Run workflow → engine: tinyemu (or both).");
+    } else {
+      const cfgRec = await idbGet("vfs", "/iso_out/tinyemu.cfg");
+      if (!cfgRec) {
+        termLog("[tinyemu] No /iso_out/tinyemu.cfg found — click 'Convert Active ISO' first.");
+      } else {
+        revokeTempBlobUrls();
+        const cfg = JSON.parse(cfgRec.data);
+        const makeBlobUrl = async (vfsPath) => {
+          const rec = vfsPath ? await idbGet("vfs", vfsPath) : null;
+          if (!rec || !rec.data) return null;
+          const blob = rec.data instanceof Blob ? rec.data : new Blob([rec.data]);
+          const url = URL.createObjectURL(blob);
+          activeBlobUrls.push(url);
+          return url;
+        };
+
+        const kernelUrl = await makeBlobUrl(cfg.kernel);
+        const initrdUrl = await makeBlobUrl(cfg.initrd);
+        const biosUrl = (await makeBlobUrl("/iso_out/bbl64.bin")) || "./tinyemu/bbl64.bin";
+
+        const runtimeCfg = {
+          version: 1,
+          machine: "riscv64",
+          memory_size: prefs.ramMb,
+          bios: biosUrl,
+          kernel: kernelUrl,
+          initrd: initrdUrl,
+          cmdline: "console=hvc0 earlycon=sbi",
+          eth0: { driver: "user" }
+        };
+
+        const cfgBlobUrl = URL.createObjectURL(new Blob([JSON.stringify(runtimeCfg)], { type: "application/json" }));
+        activeBlobUrls.push(cfgBlobUrl);
+
+        termLog("[tinyemu] Auto-loaded /iso_out/tinyemu.cfg");
+        termLog(`[tinyemu] Kernel: ${cfg.kernel} | Initrd: ${cfg.initrd || "none"} | BIOS: ${biosUrl}`);
+
+        if (typeof window.Module?.ccall === "function") {
+          window.Module.ccall(
+            "vm_start", null,
+            ["string", "number", "string", "string", "number", "number", "number", "string"],
+            [cfgBlobUrl, prefs.ramMb, "", "", 0, 0, 0, ""]
+          );
+          termLog("[tinyemu] Invoked Module._vm_start().");
+        } else {
+          termLog("[tinyemu] Config ready, but Emscripten Module._vm_start is not initialized (missing js/lib.js hooks).");
+        }
+      }
+    }
   } else if (wasmMod) {
     const cfg = new wasmMod.VmConfig(prefs.ramMb, prefs.vramMb, prefs.cpuPct);
     vmInstance = new wasmMod.Rv64Vm(cfg);
@@ -518,7 +571,7 @@ async function bootVm() {
     }
     termLog(vmInstance.start());
   } else {
-    termLog(`[js-fallback] Running stub (build Wasm via GitHub Actions).`);
+    termLog("[js-fallback] Running stub (build Wasm via GitHub Actions).");
   }
 
   function frame() {
@@ -543,6 +596,7 @@ async function bootVm() {
 function resetVm(silent = false) {
   vmRunning = false; simCycles = 0;
   if (rafId) cancelAnimationFrame(rafId);
+  revokeTempBlobUrls();
   if (vmInstance) vmInstance.reset();
   document.getElementById("vmStateBadge").textContent = "STOPPED";
   document.getElementById("vmStateBadge").classList.remove("ok");

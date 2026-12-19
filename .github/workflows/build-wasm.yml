@@ -25,7 +25,11 @@ jobs:
         run: cargo install wasm-pack --locked
 
       - name: Build rv64-core to Wasm
-        run: wasm-pack build crates/rv64-core --target web --release --out-dir ../../web/pkg
+        run: |
+          wasm-pack build .github/workflows/crates/rv64-core \
+            --target web \
+            --release \
+            --out-dir "${{ github.workspace }}/web/pkg"
 
       - name: Upload dist artifact
         uses: actions/upload-artifact@v4

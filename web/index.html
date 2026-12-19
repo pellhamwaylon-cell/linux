@@ -383,7 +383,19 @@ const updatePrompt = () => {
 };
 
 function installTinyEmuShims() {
-  // TinyEMU's js/lib.js expects term.write() and Emscripten Module print callbacks
+  // Log any XMLHttpRequest opened by TinyEMU so we can see exact URL failures
+  if (!window.__temuXhrHooked) {
+    window.__temuXhrHooked = true;
+    const origOpen = XMLHttpRequest.prototype.open;
+    XMLHttpRequest.prototype.open = function (method, url, ...rest) {
+      this.addEventListener("error", () => termLog(`[tinyemu:xhr-err] Failed ${method} ${url}`));
+      this.addEventListener("load", () => {
+        if (this.status >= 400) termLog(`[tinyemu:xhr-${this.status}] ${method} ${url}`);
+      });
+      return origOpen.call(this, method, url, ...rest);
+    };
+  }
+
   window.term = window.term || {
     write(str) { termWriteRaw(str); },
     cols: 80,
@@ -394,10 +406,19 @@ function installTinyEmuShims() {
       for (let i = 0; i < str.length; i++) window.Module._console_queue_char(str.charCodeAt(i));
     }
   });
+  // Optional callbacks referenced by older TinyEMU js/lib.js builds
+  window.graphic_display = window.graphic_display || {
+    width: 800,
+    height: 450,
+    set_params() {},
+    update() {}
+  };
+  window.net_state = window.net_state || null;
+
   window.Module = window.Module || {};
   window.Module.print = (t) => termLog(`[tinyemu] ${t}`);
   window.Module.printErr = (t) => termLog(`[tinyemu:err] ${t}`);
-  window.Module.onAbort = (what) => termLog(`[tinyemu:abort] ${what || "Unknown abort (check console & bbl64.bin)"}`);
+  window.Module.onAbort = (what) => termLog(`[tinyemu:abort] ${what || "Unknown abort"}`);
 }
 
 function sendLineToTinyEmu(line) {
@@ -538,7 +559,7 @@ async function renderIsos() {
   }
 }
 
-/* ---------------- Boot / Reset (with TinyEMU Safety & I/O Hooks) ---------------- */
+/* ---------------- Boot / Reset (with TinyEMU Safety & Diagnostics) ---------------- */
 async function bootVm() {
   const activeIso = prefs.activeIsoId ? await idbGet("isos", prefs.activeIsoId) : null;
   activeIsoName = activeIso ? activeIso.name : "";
@@ -583,7 +604,7 @@ async function bootVm() {
     }
     if (!biosUrl) {
       termLog("[tinyemu:err] Missing BIOS bootloader (bbl64.bin).");
-      termLog("[tinyemu:err] Push the updated build-wasm.yml so Actions bundles ./tinyemu/bbl64.bin, or upload bbl64.bin into /iso_out/.");
+      termLog("[tinyemu:err] Push build-wasm.yml or upload bbl64.bin into /iso_out/.");
       return;
     }
 
@@ -592,11 +613,11 @@ async function bootVm() {
       machine: "riscv64",
       memory_size: prefs.ramMb,
       bios: biosUrl,
-      kernel: kernelUrl,
-      initrd: initrdUrl,
       cmdline: "console=hvc0 earlycon=sbi",
       eth0: { driver: "user" }
     };
+    if (kernelUrl) runtimeCfg.kernel = kernelUrl;
+    if (initrdUrl) runtimeCfg.initrd = initrdUrl;
 
     const cfgBlobUrl = URL.createObjectURL(new Blob([JSON.stringify(runtimeCfg)], { type: "application/json" }));
     activeBlobUrls.push(cfgBlobUrl);
@@ -619,7 +640,7 @@ async function bootVm() {
       window.Module.ccall(
         "vm_start", null,
         ["string", "number", "string", "string", "number", "number", "number", "string"],
-        [cfgBlobUrl, prefs.ramMb, "", "", 0, 0, 0, ""]
+        [cfgBlobUrl, prefs.ramMb, "console=hvc0 earlycon=sbi", "", 800, 450, 0, ""]
       );
       termLog("[tinyemu] Invoked Module._vm_start() — console input is now routed to guest (prefix ':' for VFS).");
     } catch (err) {
@@ -629,6 +650,7 @@ async function bootVm() {
       document.getElementById("vmStateBadge").textContent = "ABORTED";
       document.getElementById("vmStateBadge").classList.remove("ok");
       termLog(`[tinyemu:err] _vm_start threw: ${err.message || err}`);
+      if (err.stack) termLog(`[tinyemu:trace] ${err.stack.split("\n").slice(0, 4).join(" | ")}`);
     }
   } else if (wasmMod) {
     vmRunning = true;
@@ -711,7 +733,6 @@ async function importSave(file) {
 async function runCommand(raw) {
   const line = raw.trim(); if (!line) return;
 
-  // When TinyEMU is booted, forward input to guest unless prefixed with ':'
   if (tinyemuStarted && !line.startsWith(":")) {
     termLog(`guest> ${line}`);
     sendLineToTinyEmu(line);
@@ -1005,8 +1026,7 @@ async function extractIsoChunked(isoRecord) {
     bios: "bbl64.bin",
     kernel: kernelPath || "kernel-riscv64.bin",
     initrd: initrdPath || null,
-    cmdline: "console=hvc0 root=/dev/vda rw",
-    drive0: { file: "root-riscv64.bin" },
+    cmdline: "console=hvc0 earlycon=sbi",
     eth0: { driver: "user" }
   };
 

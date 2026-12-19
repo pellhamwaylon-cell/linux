@@ -24,7 +24,7 @@
   button.primary { background: #0c4a6e; border-color: var(--accent); color: #e0f2fe; }
   button.danger { border-color: rgba(248,113,113,.45); color: var(--danger); }
   button.active { background: #1e3a5f; border-color: var(--accent); color: #fff; }
-  main { flex: 1; display: grid; grid-template-columns: 300px 1fr 320px; min-height: 0; }
+  main { flex: 1; display: grid; grid-template-columns: 310px 1fr 320px; min-height: 0; }
   @media (max-width: 1150px) { main { grid-template-columns: 1fr; overflow: auto; } }
   .pane { display: flex; flex-direction: column; min-height: 0; border-right: 1px solid var(--border); background: var(--panel); }
   .pane:last-child { border-right: none; }
@@ -41,10 +41,10 @@
   .center-pane { display: flex; flex-direction: column; min-height: 0; background: #070a0f; }
   .view-tabs { display: flex; gap: 4px; }
   .view-tabs button { padding: 3px 9px; font-size: 11px; }
-  .monitor-stage { flex: 1.35; display: flex; align-items: center; justify-content: center; background: #05070b; position: relative; overflow: hidden; min-height: 220px; padding: 10px; border-bottom: 1px solid var(--border); }
-  #vmScreen { background: #000; border: 1px solid #2b3852; border-radius: 4px; width: 100%; height: 100%; max-width: 800px; max-height: 500px; object-fit: contain; image-rendering: pixelated; }
+  .monitor-stage { flex: 1.45; display: flex; align-items: center; justify-content: center; background: #05070b; position: relative; overflow: hidden; min-height: 260px; padding: 10px; border-bottom: 1px solid var(--border); }
+  #vmScreen { background: #000; border: 1px solid #2b3852; border-radius: 6px; width: 100%; height: 100%; max-width: 960px; max-height: 540px; object-fit: contain; box-shadow: 0 12px 36px rgba(0,0,0,.55); }
   .monitor-overlay { position: absolute; bottom: 8px; right: 10px; display: flex; gap: 6px; background: rgba(11,14,20,.85); border: 1px solid var(--border); border-radius: 6px; padding: 4px 8px; font-size: 11px; font-family: var(--mono); color: var(--muted); }
-  .term-wrap { flex: 1; display: flex; flex-direction: column; background: #070a0f; min-height: 170px; }
+  .term-wrap { flex: 1; display: flex; flex-direction: column; background: #070a0f; min-height: 160px; }
   #terminal { flex: 1; padding: 10px 12px; font-family: var(--mono); font-size: 12.5px; line-height: 1.45; color: #d6e4f0; overflow-y: auto; white-space: pre-wrap; word-break: break-word; }
   .term-input-row { display: flex; border-top: 1px solid var(--border); background: #0b1018; padding: 6px 10px; gap: 8px; align-items: center; font-family: var(--mono); font-size: 12.5px; }
   #termInput { flex: 1; background: transparent; border: none; color: #fff; outline: none; font-family: var(--mono); font-size: 12.5px; }
@@ -100,17 +100,30 @@
       <div class="card">
         <div class="row" style="justify-content:space-between;margin-bottom:4px;">
           <strong class="tiny" style="color:var(--text);">Persistent OS Disk (virtio-blk)</strong>
-          <span class="pill ok">READY</span>
+          <span id="diskPersistPill" class="pill">CHECK</span>
         </div>
-        <div class="tiny" id="diskSummary">64 MB virtual disk • 0 blocks written</div>
+        <div class="tiny" id="diskSummary">16 GB sparse disk • 0 blocks written</div>
+        <div class="tiny" id="quotaSummary" style="margin-top:2px;">Quota: checking…</div>
         <div class="disk-bar"><div class="disk-fill" id="diskFill"></div></div>
         <div class="row" style="margin-top:6px;">
           <select id="diskSizeSel">
-            <option value="32">32 MB</option><option value="64" selected>64 MB</option>
-            <option value="128">128 MB</option><option value="256">256 MB</option><option value="512">512 MB</option>
+            <option value="64">64 MB</option>
+            <option value="256">256 MB</option>
+            <option value="512">512 MB</option>
+            <option value="1024">1 GB</option>
+            <option value="4096">4 GB</option>
+            <option value="8192">8 GB</option>
+            <option value="16384" selected>16 GB (sparse)</option>
+            <option value="32768">32 GB (sparse)</option>
+            <option value="65536">64 GB (sparse)</option>
           </select>
           <button id="btnMountDisk" class="primary">Format / Set</button>
           <button id="btnWipeDisk" class="danger">Wipe</button>
+        </div>
+        <div class="row" style="margin-top:6px;">
+          <input type="text" id="customDiskGb" placeholder="Custom GB (e.g. 128)" style="flex:1;" />
+          <button id="btnCustomDisk">Set GB</button>
+          <button id="btnPersistStorage" title="Ask browser not to auto-evict IndexedDB">Lock</button>
         </div>
       </div>
 
@@ -155,9 +168,9 @@
     </div>
 
     <div class="monitor-stage" id="monitorStage">
-      <canvas id="vmScreen" width="320" height="200"></canvas>
+      <canvas id="vmScreen" width="800" height="450"></canvas>
       <div class="monitor-overlay">
-        <span id="fbInfo">320×200 (Wasm FB)</span><span>•</span><span id="fbFps">0 FPS</span>
+        <span id="fbInfo">800×450 (Live HUD + Wasm FB)</span><span>•</span><span id="fbFps">0 FPS</span>
       </div>
     </div>
 
@@ -200,13 +213,13 @@
 </main>
 
 <div class="status-bar">
-  <span id="statusLeft">Ready • RV64I Wasm Core + Framebuffer + Persistent OS Disk + VFS</span>
+  <span id="statusLeft">Ready • Live Visual Monitor + Sparse IndexedDB OS Disk + VFS</span>
   <span id="statusRight">Cycles: 0 | PC: 0x80000000</span>
 </div>
 
 <script type="module">
-const PREFS_KEY = "rv64_wasm_vm_prefs_v3";
-const defaultPrefs = { ramMb: 64, vramMb: 64, cpuPct: 60, diskSizeMb: 64, wssUrl: "", activeIsoId: null, cwd: "/" };
+const PREFS_KEY = "rv64_wasm_vm_prefs_v4";
+const defaultPrefs = { ramMb: 64, vramMb: 64, cpuPct: 60, diskSizeMb: 16384, wssUrl: "", activeIsoId: null, cwd: "/" };
 let prefs = { ...defaultPrefs, ...JSON.parse(localStorage.getItem(PREFS_KEY) || "{}") };
 const savePrefs = () => localStorage.setItem(PREFS_KEY, JSON.stringify(prefs));
 
@@ -234,36 +247,115 @@ const idbClear = (s) => new Promise((res, rej) => { const tx = db.transaction(s,
 const BLOCK_SIZE = 4096;
 const OsDisk = {
   async format(sizeMb) {
-    prefs.diskSizeMb = sizeMb; savePrefs();
+    prefs.diskSizeMb = sizeMb; savePrefs(); syncSliders();
     await idbClear("os_disk_blocks");
     const sb = new Uint8Array(BLOCK_SIZE);
     sb.set(new TextEncoder().encode(`RV64DISK:${sizeMb}MB:${new Date().toISOString()}`).slice(0, BLOCK_SIZE));
     await idbPut("os_disk_blocks", { lba: 0, data: sb, updatedAt: Date.now() });
-    termLog(`[disk] Formatted ${sizeMb} MB persistent OS disk (4 KB blocks in IndexedDB).`);
+    const label = sizeMb >= 1024 ? `${(sizeMb / 1024).toFixed(1).replace(/\.0$/, "")} GB` : `${sizeMb} MB`;
+    termLog(`[disk] Formatted ${label} sparse OS disk (4 KB blocks in IndexedDB).`);
     refreshDiskStats();
   },
   async wipe() { await idbClear("os_disk_blocks"); termLog("[disk] Wiped OS disk."); refreshDiskStats(); }
 };
 async function refreshDiskStats() {
   const c = await idbCount("os_disk_blocks"), used = c * BLOCK_SIZE, total = prefs.diskSizeMb * 1024 * 1024;
-  document.getElementById("diskSummary").textContent = `${prefs.diskSizeMb} MB virtual disk • ${c} blocks (${formatBytes(used)})`;
-  document.getElementById("diskFill").style.width = `${Math.max(Math.min(100, (used / total) * 100), c ? 2 : 0)}%`;
+  const label = prefs.diskSizeMb >= 1024 ? `${(prefs.diskSizeMb / 1024).toFixed(1).replace(/\.0$/, "")} GB` : `${prefs.diskSizeMb} MB`;
+  document.getElementById("diskSummary").textContent = `${label} sparse disk • ${c} blocks written (${formatBytes(used)} real)`;
+  document.getElementById("diskFill").style.width = `${Math.max(Math.min(100, (used / total) * 100), c ? 1.5 : 0)}%`;
 }
 
-const canvas = document.getElementById("vmScreen"), ctx = canvas.getContext("2d");
+/* ---------------- Visual Monitor Compositor ---------------- */
+const canvas = document.getElementById("vmScreen");
+const ctx = canvas.getContext("2d");
+const fbCanvas = document.createElement("canvas");
+const fbCtx = fbCanvas.getContext("2d");
+
 let wasmMod = null, vmInstance = null, rafId = null, vmRunning = false, simCycles = 0;
 let fbFrames = 0, lastFpsTime = performance.now(), activeIsoName = "";
+const consoleLines = [];
 
-function paintWasmFramebuffer() {
-  if (!wasmMod || !vmInstance) return;
-  const w = vmInstance.fb_width(), h = vmInstance.fb_height();
-  if (canvas.width !== w || canvas.height !== h) { canvas.width = w; canvas.height = h; }
-  const rgba = vmInstance.read_framebuffer();
-  const img = new ImageData(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength), w, h);
-  ctx.putImageData(img, 0, 0);
+function pushScreenLine(line) {
+  for (const part of String(line).split("\n")) {
+    consoleLines.push(part);
+  }
+  while (consoleLines.length > 18) consoleLines.shift();
+}
+
+function renderVisualMonitor() {
+  const W = canvas.width, H = canvas.height;
+  ctx.clearRect(0, 0, W, H);
+
+  // 1. Draw live Wasm framebuffer background (gradient + waveform + register strip)
+  if (wasmMod && vmInstance) {
+    const fw = vmInstance.fb_width(), fh = vmInstance.fb_height();
+    if (fbCanvas.width !== fw || fbCanvas.height !== fh) { fbCanvas.width = fw; fbCanvas.height = fh; }
+    const rgba = vmInstance.read_framebuffer();
+    const img = new ImageData(new Uint8ClampedArray(rgba.buffer, rgba.byteOffset, rgba.byteLength), fw, fh);
+    fbCtx.putImageData(img, 0, 0);
+    ctx.imageSmoothingEnabled = false;
+    ctx.drawImage(fbCanvas, 0, 0, W, H);
+  } else {
+    const g = ctx.createLinearGradient(0, 0, 0, H);
+    g.addColorStop(0, "#0a101c"); g.addColorStop(1, "#0d2538");
+    ctx.fillStyle = g; ctx.fillRect(0, 0, W, H);
+  }
+
+  // 2. Top HUD header bar
+  ctx.fillStyle = "rgba(8, 12, 20, 0.72)";
+  ctx.fillRect(0, 0, W, 56);
+  ctx.fillStyle = "#38bdf8";
+  ctx.fillRect(0, 56, W, 1);
+
+  ctx.fillStyle = "#e6edf7";
+  ctx.font = "bold 18px ui-monospace, SFMono-Regular, monospace";
+  ctx.fillText("RV64 // WASM LINUX STUDIO", 20, 26);
+
+  ctx.fillStyle = vmRunning ? "#34d399" : "#fbbf24";
+  ctx.font = "bold 12px ui-monospace, SFMono-Regular, monospace";
+  ctx.fillText(vmRunning ? "● ONLINE" : "● STANDBY", W - 102, 25);
+
+  const diskLabel = prefs.diskSizeMb >= 1024 ? `${(prefs.diskSizeMb / 1024).toFixed(1).replace(/\.0$/, "")} GB` : `${prefs.diskSizeMb} MB`;
+  const pcStr = vmInstance ? vmInstance.pc_hex() : "0x80000000";
+  const cycStr = vmInstance ? Number(simCycles).toLocaleString() : simCycles.toLocaleString();
+  ctx.fillStyle = "#94a3b8";
+  ctx.font = "12px ui-monospace, SFMono-Regular, monospace";
+  ctx.fillText(`IMG: ${activeIsoName || "none"}  |  RAM: ${prefs.ramMb}MB  |  DISK: ${diskLabel}  |  PC: ${pcStr}  |  CYC: ${cycStr}`, 20, 46);
+
+  // 3. Live terminal mirror panel inside the monitor
+  ctx.fillStyle = "rgba(5, 8, 14, 0.68)";
+  ctx.fillRect(20, 76, W - 40, H - 122);
+  ctx.strokeStyle = "rgba(56, 189, 248, 0.28)";
+  ctx.strokeRect(20, 76, W - 40, H - 122);
+
+  ctx.font = "13px ui-monospace, SFMono-Regular, monospace";
+  const maxLines = 15;
+  const visible = consoleLines.slice(-maxLines);
+  visible.forEach((line, idx) => {
+    const text = line.length > 86 ? line.slice(0, 85) + "…" : line;
+    ctx.fillStyle = text.startsWith("rv64:") ? "#34d399" : (text.startsWith("[sys]") || text.startsWith("[rv64-core]") ? "#38bdf8" : "#dce7f5");
+    ctx.fillText(text, 32, 98 + idx * 19);
+  });
+
+  // Blinking cursor
+  const blink = Math.floor(performance.now() / 500) % 2 === 0;
+  if (blink) {
+    const cy = 98 + visible.length * 19;
+    ctx.fillStyle = "#34d399";
+    ctx.fillText(`rv64:${prefs.cwd}$ █`, 32, Math.min(cy, H - 56));
+  }
+
+  // Footer label for the Wasm register strip
+  ctx.fillStyle = "#8b9bb4";
+  ctx.font = "10px ui-monospace, SFMono-Regular, monospace";
+  ctx.fillText("LIVE RV64 REGISTER ACTIVITY (WASM FB)", 20, H - 34);
+
   fbFrames++;
   const now = performance.now();
-  if (now - lastFpsTime >= 1000) { document.getElementById("fbFps").textContent = `${fbFrames} FPS`; fbFrames = 0; lastFpsTime = now; }
+  if (now - lastFpsTime >= 1000) {
+    document.getElementById("fbFps").textContent = `${fbFrames} FPS`;
+    fbFrames = 0; lastFpsTime = now;
+  }
 }
 
 async function tryLoadWasm() {
@@ -273,7 +365,7 @@ async function tryLoadWasm() {
     await mod.default();
     wasmMod = mod;
     badge.textContent = "Wasm: LOADED"; badge.classList.add("ok");
-    termLog("[sys] Loaded compiled rv64_core.wasm (RV64I + SimpleFB + UART0).");
+    termLog("[sys] Loaded compiled rv64_core.wasm successfully.");
   } catch {
     badge.textContent = "Wasm: JS Fallback";
     termLog("[sys] ./pkg/rv64_core.js not built yet — push to GitHub to trigger Actions build.");
@@ -281,7 +373,12 @@ async function tryLoadWasm() {
 }
 
 const termEl = document.getElementById("terminal"), termInput = document.getElementById("termInput");
-const termLog = (m) => { termEl.textContent += m + "\n"; termEl.scrollTop = termEl.scrollHeight; };
+const termLog = (m) => {
+  termEl.textContent += m + "\n";
+  termEl.scrollTop = termEl.scrollHeight;
+  pushScreenLine(m);
+  renderVisualMonitor();
+};
 const updatePrompt = () => { document.getElementById("promptLabel").textContent = `rv64:${prefs.cwd}$`; };
 
 function normPath(p) { const s = []; for (const x of p.split("/").filter(Boolean)) { if (x === ".") continue; if (x === "..") s.pop(); else s.push(x); } return "/" + s.join("/"); }
@@ -365,7 +462,6 @@ async function bootVm() {
     vmInstance = new wasmMod.Rv64Vm(cfg);
     if (activeIso) {
       vmInstance.load_image_meta(activeIso.name, activeIso.size);
-      // Load up to 32 MB directly into DRAM_BASE for ELF/raw kernel tests
       if (activeIso.blob && activeIso.size <= 32 * 1024 * 1024) {
         const bytes = new Uint8Array(await activeIso.blob.arrayBuffer());
         termLog(vmInstance.load_image_bytes(bytes));
@@ -373,22 +469,22 @@ async function bootVm() {
     }
     termLog(vmInstance.start());
   } else {
-    termLog(`[js-fallback] Running stub (build Wasm via GitHub Actions).`);
+    termLog(`[js-fallback] Running live visual stub (build Wasm via GitHub Actions).`);
   }
 
   function frame() {
     if (!vmRunning) return;
     const budget = Math.floor(prefs.cpuPct * 300);
     if (wasmMod && vmInstance) {
-      const c = vmInstance.step_batch(budget);
+      simCycles = vmInstance.step_batch(budget);
       const tx = vmInstance.drain_uart_tx();
       if (tx) termLog(tx.replace(/\n$/, ""));
-      paintWasmFramebuffer();
-      document.getElementById("statusRight").textContent = `Cycles: ${c.toLocaleString()} | PC: ${vmInstance.pc_hex()}`;
+      document.getElementById("statusRight").textContent = `Cycles: ${simCycles.toLocaleString()} | PC: ${vmInstance.pc_hex()}`;
     } else {
       simCycles += budget;
       document.getElementById("statusRight").textContent = `Cycles: ${simCycles.toLocaleString()} | PC: 0x80000000`;
     }
+    renderVisualMonitor();
     rafId = requestAnimationFrame(frame);
   }
   if (rafId) cancelAnimationFrame(rafId);
@@ -398,11 +494,12 @@ async function bootVm() {
 function resetVm() {
   vmRunning = false; simCycles = 0;
   if (rafId) cancelAnimationFrame(rafId);
-  if (vmInstance) { vmInstance.reset(); paintWasmFramebuffer(); }
+  if (vmInstance) vmInstance.reset();
   document.getElementById("vmStateBadge").textContent = "STOPPED";
   document.getElementById("vmStateBadge").classList.remove("ok");
   document.getElementById("statusRight").textContent = `Cycles: 0 | PC: 0x80000000`;
   termLog("[sys] VM reset.");
+  renderVisualMonitor();
 }
 
 const blobToBase64 = (b) => new Promise((res, rej) => { const r = new FileReader(); r.onload = () => res(r.result.split(",")[1]); r.onerror = () => rej(r.error); r.readAsDataURL(b); });
@@ -413,7 +510,7 @@ async function exportSave() {
   const vfs = []; for (const x of await idbGetAll("vfs")) vfs.push(x.data instanceof Blob ? { ...x, data: await blobToBase64(x.data), isBase64: true } : x);
   const isos = []; for (const x of await idbGetAll("isos")) isos.push((incIso && x.blob instanceof Blob) ? { ...x, blobBase64: await blobToBase64(x.blob), blob: undefined } : { ...x, blob: undefined });
   const disk = (await idbGetAll("os_disk_blocks")).map((b) => ({ lba: b.lba, data: Array.from(b.data), updatedAt: b.updatedAt }));
-  const blob = new Blob([JSON.stringify({ schema: "rv64_wasm_vm_save_v3", exportedAt: new Date().toISOString(), prefs, vfs, isos, os_disk_blocks: disk })], { type: "application/json" });
+  const blob = new Blob([JSON.stringify({ schema: "rv64_wasm_vm_save_v4", exportedAt: new Date().toISOString(), prefs, vfs, isos, os_disk_blocks: disk })], { type: "application/json" });
   triggerDownload(blob, `rv64-vm-save-${Date.now()}.json`);
   termLog(`[save] Exported (${formatBytes(blob.size)})`);
 }
@@ -446,14 +543,26 @@ async function runCommand(raw) {
     case "boot": await bootVm(); break;
     case "reset": resetVm(); break;
     case "status": termLog(vmInstance ? vmInstance.status_json() : JSON.stringify({ running: vmRunning, cycles: simCycles })); break;
-    case "clear": termEl.textContent = ""; break;
+    case "clear": termEl.textContent = ""; consoleLines.length = 0; renderVisualMonitor(); break;
     default: termLog(`unknown command: ${cmd}`);
   }
 }
 
-function formatBytes(n) { if (!n) return "0 B"; const u = ["B","KB","MB","GB"], i = Math.min(Math.floor(Math.log(n)/Math.log(1024)), 3); return (n/Math.pow(1024,i)).toFixed(i===0?0:1)+" "+u[i]; }
+function formatBytes(n) { if (!n) return "0 B"; const u = ["B","KB","MB","GB","TB"], i = Math.min(Math.floor(Math.log(n)/Math.log(1024)), 4); return (n/Math.pow(1024,i)).toFixed(i===0?0:1)+" "+u[i]; }
 function triggerDownload(blob, fn) { const a = document.createElement("a"); a.href = URL.createObjectURL(blob); a.download = fn; a.click(); setTimeout(() => URL.revokeObjectURL(a.href), 1500); }
-async function updateStorageEstimate() { if (navigator.storage?.estimate) document.getElementById("storageEst").textContent = `${formatBytes((await navigator.storage.estimate()).usage || 0)} used`; }
+async function updateStorageEstimate() {
+  if (!navigator.storage?.estimate) return;
+  const est = await navigator.storage.estimate();
+  const used = est.usage || 0, quota = est.quota || 0;
+  document.getElementById("storageEst").textContent = `${formatBytes(used)} used`;
+  if (quota) document.getElementById("quotaSummary").textContent = `Browser quota: ${formatBytes(used)} / ${formatBytes(quota)} (${((used / quota) * 100).toFixed(1)}%)`;
+  if (navigator.storage.persisted) {
+    const p = await navigator.storage.persisted();
+    const pill = document.getElementById("diskPersistPill");
+    pill.textContent = p ? "LOCKED" : "AUTO-EVICT";
+    pill.classList.toggle("ok", p);
+  }
+}
 function syncSliders() {
   document.getElementById("rngRam").value = prefs.ramMb; document.getElementById("lblRam").textContent = `${prefs.ramMb} MB`;
   document.getElementById("rngVram").value = prefs.vramMb; document.getElementById("lblVram").textContent = `${prefs.vramMb} MB`;
@@ -462,9 +571,9 @@ function syncSliders() {
   document.getElementById("wssUrl").value = prefs.wssUrl || "";
 }
 
-document.getElementById("rngRam").oninput = (e) => { prefs.ramMb = +e.target.value; syncSliders(); savePrefs(); };
-document.getElementById("rngVram").oninput = (e) => { prefs.vramMb = +e.target.value; syncSliders(); savePrefs(); };
-document.getElementById("rngCpu").oninput = (e) => { prefs.cpuPct = +e.target.value; syncSliders(); savePrefs(); };
+document.getElementById("rngRam").oninput = (e) => { prefs.ramMb = +e.target.value; syncSliders(); savePrefs(); renderVisualMonitor(); };
+document.getElementById("rngVram").oninput = (e) => { prefs.vramMb = +e.target.value; syncSliders(); savePrefs(); renderVisualMonitor(); };
+document.getElementById("rngCpu").oninput = (e) => { prefs.cpuPct = +e.target.value; syncSliders(); savePrefs(); renderVisualMonitor(); };
 document.getElementById("wssUrl").onchange = (e) => { prefs.wssUrl = e.target.value.trim(); savePrefs(); };
 document.getElementById("btnNetTest").onclick = () => {
   const url = document.getElementById("wssUrl").value.trim(), s = document.getElementById("netState");
@@ -474,6 +583,17 @@ document.getElementById("btnNetTest").onclick = () => {
 };
 document.getElementById("btnMountDisk").onclick = () => OsDisk.format(+document.getElementById("diskSizeSel").value);
 document.getElementById("btnWipeDisk").onclick = () => OsDisk.wipe();
+document.getElementById("btnCustomDisk").onclick = () => {
+  const gb = parseFloat(document.getElementById("customDiskGb").value);
+  if (!Number.isFinite(gb) || gb <= 0) return termLog("[disk] Enter a valid GB number.");
+  OsDisk.format(Math.round(gb * 1024));
+};
+document.getElementById("btnPersistStorage").onclick = async () => {
+  if (!navigator.storage?.persist) return termLog("[storage] persist() not supported in this browser.");
+  const granted = await navigator.storage.persist();
+  termLog(granted ? "[storage] Persistent storage LOCKED." : "[storage] Browser declined auto-lock.");
+  updateStorageEstimate();
+};
 document.getElementById("btnScreenshot").onclick = () => canvas.toBlob((b) => b && triggerDownload(b, `rv64-screen-${Date.now()}.png`));
 document.getElementById("btnFullscreen").onclick = () => (!document.fullscreenElement ? document.getElementById("monitorStage").requestFullscreen?.() : document.exitFullscreen?.());
 
@@ -494,7 +614,7 @@ dz.ondrop = (e) => { e.preventDefault(); dz.classList.remove("drag"); e.dataTran
 
 document.getElementById("btnBoot").onclick = bootVm;
 document.getElementById("btnReset").onclick = resetVm;
-document.getElementById("btnClearTerm").onclick = () => (termEl.textContent = "");
+document.getElementById("btnClearTerm").onclick = () => { termEl.textContent = ""; consoleLines.length = 0; renderVisualMonitor(); };
 document.getElementById("btnExportSave").onclick = exportSave;
 document.getElementById("importSaveInput").onchange = (e) => { e.target.files[0] && importSave(e.target.files[0]); e.target.value = ""; };
 document.getElementById("btnVfsUp").onclick = () => { prefs.cwd = parentPath(prefs.cwd); savePrefs(); renderVfs(); };
@@ -511,8 +631,9 @@ termInput.onkeydown = async (e) => { if (e.key === "Enter") { const v = termInpu
 
 (async () => {
   syncSliders(); await openDb(); await ensureSeedVfs(); await renderIsos(); await renderVfs(); await refreshDiskStats(); await updateStorageEstimate(); await tryLoadWasm();
-  if (wasmMod) { const c = new wasmMod.VmConfig(prefs.ramMb, prefs.vramMb, prefs.cpuPct); vmInstance = new wasmMod.Rv64Vm(c); paintWasmFramebuffer(); }
+  if (wasmMod) { const c = new wasmMod.VmConfig(prefs.ramMb, prefs.vramMb, prefs.cpuPct); vmInstance = new wasmMod.Rv64Vm(c); }
   termLog("[ready] RV64 Wasm VM Studio initialized.");
+  renderVisualMonitor();
 })();
 </script>
 </body>

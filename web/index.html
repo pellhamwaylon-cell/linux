@@ -102,7 +102,6 @@
         <div id="isoList" class="tiny">No images uploaded yet.</div>
       </div>
 
-      <!-- Chunked ISO9660 -> TinyEMU Converter -->
       <div class="card">
         <div class="row" style="justify-content:space-between;margin-bottom:4px;">
           <strong class="tiny" style="color:var(--text);">Chunked ISO → TinyEMU Converter</strong>
@@ -195,7 +194,7 @@
 
     <div class="term-wrap" id="termWrap">
       <div class="pane-head" style="background:#0c111a;padding:5px 12px;">
-        <span>Serial Console (type <code>help</code>)</span>
+        <span>Serial Console (type <code>help</code> • prefix <code>:</code> for VFS when guest is booted)</span>
         <button id="btnClearTerm" style="padding:1px 7px;font-size:11px;">Clear</button>
       </div>
       <div id="terminal"></div>
@@ -232,7 +231,7 @@
 </main>
 
 <div class="status-bar">
-  <span id="statusLeft">Ready • Dual Engine Swapper + TinyEMU Auto-CFG Loader + Sparse OS Disk + VFS</span>
+  <span id="statusLeft">Ready • Dual Engine Swapper + TinyEMU I/O + Sparse OS Disk + VFS</span>
   <span id="statusRight">Cycles: 0 | PC: 0x80000000</span>
 </div>
 
@@ -292,8 +291,8 @@ async function refreshDiskStats() {
 const canvas = document.getElementById("vmScreen"), ctx = canvas.getContext("2d");
 const fbCanvas = document.createElement("canvas"), fbCtx = fbCanvas.getContext("2d");
 
-let manifest = { rv64_core: false, tinyemu: false };
-let wasmMod = null, vmInstance = null, tinyemuReady = false;
+let manifest = { rv64_core: false, tinyemu: false, bbl64: false };
+let wasmMod = null, vmInstance = null, tinyemuReady = false, tinyemuStarted = false;
 let rafId = null, vmRunning = false, simCycles = 0;
 let fbFrames = 0, lastFpsTime = performance.now(), activeIsoName = "";
 const consoleLines = [];
@@ -337,7 +336,7 @@ function renderVisualMonitor() {
   ctx.fillText(vmRunning ? "● ONLINE" : "● STANDBY", W - 102, 25);
 
   const diskLabel = prefs.diskSizeMb >= 1024 ? `${(prefs.diskSizeMb / 1024).toFixed(1).replace(/\.0$/, "")} GB` : `${prefs.diskSizeMb} MB`;
-  const pcStr = (prefs.engine === "rv64-core" && vmInstance) ? vmInstance.pc_hex() : "0x80000000";
+  const pcStr = (prefs.engine === "rv64-core" && vmInstance) ? vmInstance.pc_hex() : (tinyemuStarted ? "GUEST" : "0x80000000");
   ctx.fillStyle = "#94a3b8"; ctx.font = "12px ui-monospace, SFMono-Regular, monospace";
   ctx.fillText(`IMG: ${activeIsoName || "none"}  |  RAM: ${prefs.ramMb}MB  |  DISK: ${diskLabel}  |  PC: ${pcStr}  |  CYC: ${simCycles.toLocaleString()}`, 20, 46);
 
@@ -354,17 +353,61 @@ function renderVisualMonitor() {
 
   if (Math.floor(performance.now() / 500) % 2 === 0) {
     ctx.fillStyle = "#34d399";
-    ctx.fillText(`rv64:${prefs.cwd}$ █`, 32, Math.min(98 + visible.length * 19, H - 56));
+    ctx.fillText(`${tinyemuStarted ? "guest" : `rv64:${prefs.cwd}`}# █`, 32, Math.min(98 + visible.length * 19, H - 56));
   }
 
   ctx.fillStyle = "#8b9bb4"; ctx.font = "10px ui-monospace, SFMono-Regular, monospace";
-  ctx.fillText(prefs.engine === "tinyemu" ? "TINYEMU C/WASM BACKEND SLOT" : "LIVE RV64 REGISTER ACTIVITY (WASM FB)", 20, H - 34);
+  ctx.fillText(prefs.engine === "tinyemu" ? "TINYEMU C/WASM CONSOLE" : "LIVE RV64 REGISTER ACTIVITY (WASM FB)", 20, H - 34);
 
   fbFrames++;
   const now = performance.now();
   if (now - lastFpsTime >= 1000) {
     document.getElementById("fbFps").textContent = `${fbFrames} FPS`;
     fbFrames = 0; lastFpsTime = now;
+  }
+}
+
+/* ---------------- Terminal & TinyEMU JS I/O Bridge ---------------- */
+const termEl = document.getElementById("terminal"), termInput = document.getElementById("termInput");
+let rawOutBuf = "";
+function termWriteRaw(str) {
+  rawOutBuf += str;
+  if (str.includes("\n") || rawOutBuf.length > 160) {
+    termLog(rawOutBuf.replace(/\r/g, "").replace(/\n$/, ""));
+    rawOutBuf = "";
+  }
+}
+const termLog = (m) => { termEl.textContent += m + "\n"; termEl.scrollTop = termEl.scrollHeight; pushScreenLine(m); renderVisualMonitor(); };
+const updatePrompt = () => {
+  document.getElementById("promptLabel").textContent = tinyemuStarted ? "guest>" : `rv64:${prefs.cwd}$`;
+};
+
+function installTinyEmuShims() {
+  // TinyEMU's js/lib.js expects term.write() and Emscripten Module print callbacks
+  window.term = window.term || {
+    write(str) { termWriteRaw(str); },
+    cols: 80,
+    rows: 25
+  };
+  window.term_handler = window.term_handler || ((str) => {
+    if (typeof window.Module?._console_queue_char === "function") {
+      for (let i = 0; i < str.length; i++) window.Module._console_queue_char(str.charCodeAt(i));
+    }
+  });
+  window.Module = window.Module || {};
+  window.Module.print = (t) => termLog(`[tinyemu] ${t}`);
+  window.Module.printErr = (t) => termLog(`[tinyemu:err] ${t}`);
+  window.Module.onAbort = (what) => termLog(`[tinyemu:abort] ${what || "Unknown abort (check console & bbl64.bin)"}`);
+}
+
+function sendLineToTinyEmu(line) {
+  if (typeof window.Module?._console_queue_char !== "function") {
+    termLog("[tinyemu] _console_queue_char not ready.");
+    return;
+  }
+  const payload = line + "\n";
+  for (let i = 0; i < payload.length; i++) {
+    window.Module._console_queue_char(payload.charCodeAt(i));
   }
 }
 
@@ -385,6 +428,7 @@ async function loadActiveEngine() {
     try {
       const check = await fetch("./tinyemu/riscvemu64-wasm.js", { method: "HEAD" });
       if (!check.ok) throw new Error("TinyEMU artifact missing");
+      installTinyEmuShims();
       if (!document.getElementById("temuScript")) {
         await new Promise((resolve, reject) => {
           const s = document.createElement("script");
@@ -424,11 +468,7 @@ async function loadActiveEngine() {
   renderVisualMonitor();
 }
 
-/* ---------------- Terminal & VFS ---------------- */
-const termEl = document.getElementById("terminal"), termInput = document.getElementById("termInput");
-const termLog = (m) => { termEl.textContent += m + "\n"; termEl.scrollTop = termEl.scrollHeight; pushScreenLine(m); renderVisualMonitor(); };
-const updatePrompt = () => { document.getElementById("promptLabel").textContent = `rv64:${prefs.cwd}$`; };
-
+/* ---------------- VFS ---------------- */
 function normPath(p) { const s = []; for (const x of p.split("/").filter(Boolean)) { if (x === ".") continue; if (x === "..") s.pop(); else s.push(x); } return "/" + s.join("/"); }
 const joinPath = (b, n) => (n.startsWith("/") ? normPath(n) : normPath(b + "/" + n));
 const parentPath = (p) => { const i = p.lastIndexOf("/"); return i <= 0 ? "/" : p.slice(0, i); };
@@ -498,68 +538,102 @@ async function renderIsos() {
   }
 }
 
-/* ---------------- Boot / Reset (with TinyEMU .cfg Auto-Loader) ---------------- */
+/* ---------------- Boot / Reset (with TinyEMU Safety & I/O Hooks) ---------------- */
 async function bootVm() {
   const activeIso = prefs.activeIsoId ? await idbGet("isos", prefs.activeIsoId) : null;
   activeIsoName = activeIso ? activeIso.name : "";
   if ((await idbCount("os_disk_blocks")) === 0) await OsDisk.format(prefs.diskSizeMb);
-  vmRunning = true;
-  document.getElementById("vmStateBadge").textContent = "RUNNING";
-  document.getElementById("vmStateBadge").classList.add("ok");
 
   if (prefs.engine === "tinyemu") {
     if (!tinyemuReady) {
       termLog("[tinyemu] Build TinyEMU first via Actions → Run workflow → engine: tinyemu (or both).");
-    } else {
-      const cfgRec = await idbGet("vfs", "/iso_out/tinyemu.cfg");
-      if (!cfgRec) {
-        termLog("[tinyemu] No /iso_out/tinyemu.cfg found — click 'Convert Active ISO' first.");
-      } else {
-        revokeTempBlobUrls();
-        const cfg = JSON.parse(cfgRec.data);
-        const makeBlobUrl = async (vfsPath) => {
-          const rec = vfsPath ? await idbGet("vfs", vfsPath) : null;
-          if (!rec || !rec.data) return null;
-          const blob = rec.data instanceof Blob ? rec.data : new Blob([rec.data]);
-          const url = URL.createObjectURL(blob);
-          activeBlobUrls.push(url);
-          return url;
-        };
+      return;
+    }
+    if (tinyemuStarted) {
+      termLog("[tinyemu] VM is already running. Refresh the page to cold-restart TinyEMU.");
+      return;
+    }
+    const cfgRec = await idbGet("vfs", "/iso_out/tinyemu.cfg");
+    if (!cfgRec) {
+      termLog("[tinyemu] No /iso_out/tinyemu.cfg found — click 'Convert Active ISO' first.");
+      return;
+    }
 
-        const kernelUrl = await makeBlobUrl(cfg.kernel);
-        const initrdUrl = await makeBlobUrl(cfg.initrd);
-        const biosUrl = (await makeBlobUrl("/iso_out/bbl64.bin")) || "./tinyemu/bbl64.bin";
+    revokeTempBlobUrls();
+    const cfg = JSON.parse(cfgRec.data);
+    const makeBlobUrl = async (vfsPath) => {
+      const rec = vfsPath ? await idbGet("vfs", vfsPath) : null;
+      if (!rec || !rec.data) return null;
+      const blob = rec.data instanceof Blob ? rec.data : new Blob([rec.data]);
+      const url = URL.createObjectURL(blob);
+      activeBlobUrls.push(url);
+      return url;
+    };
 
-        const runtimeCfg = {
-          version: 1,
-          machine: "riscv64",
-          memory_size: prefs.ramMb,
-          bios: biosUrl,
-          kernel: kernelUrl,
-          initrd: initrdUrl,
-          cmdline: "console=hvc0 earlycon=sbi",
-          eth0: { driver: "user" }
-        };
+    const kernelUrl = await makeBlobUrl(cfg.kernel);
+    const initrdUrl = await makeBlobUrl(cfg.initrd);
 
-        const cfgBlobUrl = URL.createObjectURL(new Blob([JSON.stringify(runtimeCfg)], { type: "application/json" }));
-        activeBlobUrls.push(cfgBlobUrl);
+    // Check VFS first, then ./tinyemu/bbl64.bin over HTTP
+    let biosUrl = await makeBlobUrl("/iso_out/bbl64.bin");
+    if (!biosUrl) {
+      try {
+        const res = await fetch("./tinyemu/bbl64.bin", { method: "HEAD" });
+        if (res.ok) biosUrl = "./tinyemu/bbl64.bin";
+      } catch {}
+    }
+    if (!biosUrl) {
+      termLog("[tinyemu:err] Missing BIOS bootloader (bbl64.bin).");
+      termLog("[tinyemu:err] Push the updated build-wasm.yml so Actions bundles ./tinyemu/bbl64.bin, or upload bbl64.bin into /iso_out/.");
+      return;
+    }
 
-        termLog("[tinyemu] Auto-loaded /iso_out/tinyemu.cfg");
-        termLog(`[tinyemu] Kernel: ${cfg.kernel} | Initrd: ${cfg.initrd || "none"} | BIOS: ${biosUrl}`);
+    const runtimeCfg = {
+      version: 1,
+      machine: "riscv64",
+      memory_size: prefs.ramMb,
+      bios: biosUrl,
+      kernel: kernelUrl,
+      initrd: initrdUrl,
+      cmdline: "console=hvc0 earlycon=sbi",
+      eth0: { driver: "user" }
+    };
 
-        if (typeof window.Module?.ccall === "function") {
-          window.Module.ccall(
-            "vm_start", null,
-            ["string", "number", "string", "string", "number", "number", "number", "string"],
-            [cfgBlobUrl, prefs.ramMb, "", "", 0, 0, 0, ""]
-          );
-          termLog("[tinyemu] Invoked Module._vm_start().");
-        } else {
-          termLog("[tinyemu] Config ready, but Emscripten Module._vm_start is not initialized (missing js/lib.js hooks).");
-        }
-      }
+    const cfgBlobUrl = URL.createObjectURL(new Blob([JSON.stringify(runtimeCfg)], { type: "application/json" }));
+    activeBlobUrls.push(cfgBlobUrl);
+
+    termLog("[tinyemu] Auto-loaded /iso_out/tinyemu.cfg");
+    termLog(`[tinyemu] Kernel: ${cfg.kernel} | Initrd: ${cfg.initrd || "none"} | BIOS: ${biosUrl}`);
+
+    if (typeof window.Module?.ccall !== "function") {
+      termLog("[tinyemu:err] Module.ccall not ready yet — wait 1 second and try again.");
+      return;
+    }
+
+    vmRunning = true;
+    tinyemuStarted = true;
+    updatePrompt();
+    document.getElementById("vmStateBadge").textContent = "RUNNING";
+    document.getElementById("vmStateBadge").classList.add("ok");
+
+    try {
+      window.Module.ccall(
+        "vm_start", null,
+        ["string", "number", "string", "string", "number", "number", "number", "string"],
+        [cfgBlobUrl, prefs.ramMb, "", "", 0, 0, 0, ""]
+      );
+      termLog("[tinyemu] Invoked Module._vm_start() — console input is now routed to guest (prefix ':' for VFS).");
+    } catch (err) {
+      tinyemuStarted = false;
+      vmRunning = false;
+      updatePrompt();
+      document.getElementById("vmStateBadge").textContent = "ABORTED";
+      document.getElementById("vmStateBadge").classList.remove("ok");
+      termLog(`[tinyemu:err] _vm_start threw: ${err.message || err}`);
     }
   } else if (wasmMod) {
+    vmRunning = true;
+    document.getElementById("vmStateBadge").textContent = "RUNNING";
+    document.getElementById("vmStateBadge").classList.add("ok");
     const cfg = new wasmMod.VmConfig(prefs.ramMb, prefs.vramMb, prefs.cpuPct);
     vmInstance = new wasmMod.Rv64Vm(cfg);
     if (activeIso) {
@@ -598,6 +672,11 @@ function resetVm(silent = false) {
   if (rafId) cancelAnimationFrame(rafId);
   revokeTempBlobUrls();
   if (vmInstance) vmInstance.reset();
+  if (tinyemuStarted && !silent) {
+    termLog("[sys] TinyEMU requires a page reload for a clean cold reboot.");
+  }
+  tinyemuStarted = false;
+  updatePrompt();
   document.getElementById("vmStateBadge").textContent = "STOPPED";
   document.getElementById("vmStateBadge").classList.remove("ok");
   document.getElementById("statusRight").textContent = `Cycles: 0 | PC: 0x80000000`;
@@ -631,8 +710,18 @@ async function importSave(file) {
 /* ---------------- Commands ---------------- */
 async function runCommand(raw) {
   const line = raw.trim(); if (!line) return;
-  termLog(`rv64:${prefs.cwd}$ ${line}`);
-  const [cmd, ...args] = line.split(/\s+/);
+
+  // When TinyEMU is booted, forward input to guest unless prefixed with ':'
+  if (tinyemuStarted && !line.startsWith(":")) {
+    termLog(`guest> ${line}`);
+    sendLineToTinyEmu(line);
+    return;
+  }
+
+  const hostLine = line.startsWith(":") ? line.slice(1).trim() : line;
+  if (!hostLine) return;
+  termLog(`rv64:${prefs.cwd}$ ${hostLine}`);
+  const [cmd, ...args] = hostLine.split(/\s+/);
   switch (cmd) {
     case "help": termLog("help, engine [rv64-core|tinyemu], ls, cd, pwd, mkdir, touch, cat, echo ... > f, rm, iso, disk, boot, reset, status, clear"); break;
     case "engine":
@@ -654,7 +743,7 @@ async function runCommand(raw) {
     case "disk": termLog(`OS Disk: ${prefs.diskSizeMb} MB | Blocks: ${await idbCount("os_disk_blocks")}`); break;
     case "boot": await bootVm(); break;
     case "reset": resetVm(); break;
-    case "status": termLog(JSON.stringify({ engine: prefs.engine, manifest, running: vmRunning, cycles: simCycles })); break;
+    case "status": termLog(JSON.stringify({ engine: prefs.engine, manifest, running: vmRunning, tinyemuStarted, cycles: simCycles })); break;
     case "clear": termEl.textContent = ""; consoleLines.length = 0; renderVisualMonitor(); break;
     default: termLog(`unknown command: ${cmd}`);
   }

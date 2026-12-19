@@ -102,6 +102,20 @@
         <div id="isoList" class="tiny">No images uploaded yet.</div>
       </div>
 
+      <!-- Chunked ISO9660 -> TinyEMU Converter -->
+      <div class="card">
+        <div class="row" style="justify-content:space-between;margin-bottom:4px;">
+          <strong class="tiny" style="color:var(--text);">Chunked ISO → TinyEMU Converter</strong>
+          <span id="convPct" class="pill">IDLE</span>
+        </div>
+        <div class="tiny" id="convStatus">Extracts selected ISO in 1 MB slices (zero OOM)</div>
+        <div class="disk-bar"><div class="disk-fill" id="convBar"></div></div>
+        <div class="row" style="margin-top:6px;">
+          <button id="btnConvertIso" class="primary">Convert Active ISO</button>
+          <button id="btnDownloadCfg" title="Download generated TinyEMU .cfg">Save .cfg</button>
+        </div>
+      </div>
+
       <div class="card">
         <div class="row" style="justify-content:space-between;margin-bottom:4px;">
           <strong class="tiny" style="color:var(--text);">Persistent OS Disk (virtio-blk)</strong>
@@ -218,7 +232,7 @@
 </main>
 
 <div class="status-bar">
-  <span id="statusLeft">Ready • Dual Engine Swapper + Sparse IndexedDB OS Disk + VFS</span>
+  <span id="statusLeft">Ready • Dual Engine Swapper + Chunked ISO Converter + Sparse OS Disk + VFS</span>
   <span id="statusRight">Cycles: 0 | PC: 0x80000000</span>
 </div>
 
@@ -389,7 +403,6 @@ async function loadActiveEngine() {
     return;
   }
 
-  // rv64-core (Handmade Rust Wasm)
   try {
     const mod = await import("./pkg/rv64_core.js");
     await mod.default();
@@ -491,7 +504,7 @@ async function bootVm() {
 
   if (prefs.engine === "tinyemu") {
     termLog(tinyemuReady
-      ? `[tinyemu] Engine loaded. Attach a TinyEMU .cfg + kernel/rootfs pair to boot directly.`
+      ? `[tinyemu] Engine loaded. Use "Convert Active ISO" or attach a TinyEMU .cfg + kernel/rootfs pair.`
       : `[tinyemu] Build TinyEMU first via Actions → Run workflow → engine: tinyemu (or both).`);
   } else if (wasmMod) {
     const cfg = new wasmMod.VmConfig(prefs.ramMb, prefs.vramMb, prefs.cpuPct);
@@ -680,6 +693,215 @@ document.getElementById("vfsUploadInput").onchange = async (e) => {
 };
 termInput.onkeydown = async (e) => { if (e.key === "Enter") { const v = termInput.value; termInput.value = ""; await runCommand(v); } };
 
+/* ---------------- Chunked ISO9660 → TinyEMU Converter ---------------- */
+const ISO_SECTOR = 2048;
+const yieldUI = () => new Promise((r) => setTimeout(r, 0));
+
+async function readBlobSlice(blob, start, length) {
+  return new Uint8Array(await blob.slice(start, start + length).arrayBuffer());
+}
+
+function parseRockRidgeName(rec, nameEnd) {
+  let off = nameEnd + (nameEnd % 2 === 1 ? 1 : 0);
+  const td = new TextDecoder();
+  let nm = "";
+  while (off + 4 <= rec.length) {
+    const s1 = rec[off], s2 = rec[off + 1];
+    const len = rec[off + 2];
+    if (len < 4 || off + len > rec.length) break;
+    if (s1 === 0x4e && s2 === 0x4d && len > 5) {
+      nm += td.decode(rec.subarray(off + 5, off + len));
+    }
+    off += len;
+  }
+  return nm || null;
+}
+
+async function listIsoDir(blob, lba, size) {
+  const entries = [];
+  const data = await readBlobSlice(blob, lba * ISO_SECTOR, size);
+  const dv = new DataView(data.buffer, data.byteOffset, data.byteLength);
+  const td = new TextDecoder();
+  let off = 0;
+
+  while (off < data.length) {
+    const recLen = data[off];
+    if (recLen === 0) {
+      off = (Math.floor(off / ISO_SECTOR) + 1) * ISO_SECTOR;
+      continue;
+    }
+    if (off + recLen > data.length) break;
+
+    const rec = data.subarray(off, off + recLen);
+    const extLba = dv.getUint32(off + 2, true);
+    const extSize = dv.getUint32(off + 10, true);
+    const flags = rec[25];
+    const nameLen = rec[32];
+    const nameBytes = rec.subarray(33, 33 + nameLen);
+
+    const isDot = nameLen === 1 && (nameBytes[0] === 0 || nameBytes[0] === 1);
+    if (!isDot) {
+      const rrName = parseRockRidgeName(rec, 33 + nameLen);
+      let name = rrName || td.decode(nameBytes).replace(/;\d+$/, "");
+      if (name.endsWith(".")) name = name.slice(0, -1);
+      entries.push({
+        name,
+        isDir: (flags & 2) !== 0,
+        lba: extLba,
+        size: extSize
+      });
+    }
+    off += recLen;
+  }
+  return entries;
+}
+
+async function extractIsoChunked(isoRecord) {
+  const blob = isoRecord.blob;
+  const pctEl = document.getElementById("convPct");
+  const statusEl = document.getElementById("convStatus");
+  const barEl = document.getElementById("convBar");
+  pctEl.classList.remove("ok");
+
+  const setProgress = (pct, msg) => {
+    const p = Math.max(0, Math.min(100, Math.round(pct)));
+    pctEl.textContent = `${p}%`;
+    barEl.style.width = `${p}%`;
+    statusEl.textContent = msg;
+  };
+
+  setProgress(1, "Reading ISO9660 volume descriptor…");
+  const pvd = await readBlobSlice(blob, 16 * ISO_SECTOR, ISO_SECTOR);
+  const sig = new TextDecoder().decode(pvd.subarray(1, 6));
+  if (pvd[0] !== 1 || sig !== "CD001") {
+    pctEl.textContent = "ERR";
+    statusEl.textContent = "Not a valid ISO9660 image.";
+    termLog("[conv] Error: missing ISO9660 CD001 signature.");
+    return;
+  }
+
+  const rootDv = new DataView(pvd.buffer, pvd.byteOffset + 156, 34);
+  const rootLba = rootDv.getUint32(2, true);
+  const rootSize = rootDv.getUint32(10, true);
+
+  const queue = [{ path: "/iso_out", lba: rootLba, size: rootSize }];
+  const dirs = ["/iso_out"];
+  const files = [];
+
+  while (queue.length) {
+    const cur = queue.shift();
+    const entries = await listIsoDir(blob, cur.lba, cur.size);
+    for (const e of entries) {
+      const fullPath = `${cur.path}/${e.name}`;
+      if (e.isDir) {
+        dirs.push(fullPath);
+        queue.push({ path: fullPath, lba: e.lba, size: e.size });
+      } else {
+        files.push({ path: fullPath, name: e.name, parent: cur.path, lba: e.lba, size: e.size });
+      }
+    }
+    await yieldUI();
+  }
+
+  termLog(`[conv] Found ${dirs.length} dirs, ${files.length} files in ${isoRecord.name}`);
+
+  for (const d of dirs) {
+    await idbPut("vfs", {
+      path: d, type: "dir",
+      parent: d === "/iso_out" ? "/" : parentPath(d),
+      name: d.split("/").pop(),
+      updatedAt: Date.now()
+    });
+  }
+
+  const totalBytes = files.reduce((s, f) => s + f.size, 0) || 1;
+  let doneBytes = 0;
+  let kernelPath = "";
+  let initrdPath = "";
+
+  for (let i = 0; i < files.length; i++) {
+    const f = files[i];
+    const startByte = f.lba * ISO_SECTOR;
+    const chunks = [];
+    const CHUNK = 1024 * 1024;
+
+    for (let off = 0; off < f.size; off += CHUNK) {
+      const len = Math.min(CHUNK, f.size - off);
+      chunks.push(blob.slice(startByte + off, startByte + off + len));
+      doneBytes += len;
+      if (off % (CHUNK * 4) === 0) {
+        setProgress((doneBytes / totalBytes) * 100, `Extracting ${f.name} (${i + 1}/${files.length})`);
+        await yieldUI();
+      }
+    }
+
+    const fileBlob = new Blob(chunks, { type: "application/octet-stream" });
+    await idbPut("vfs", {
+      path: f.path,
+      type: "file",
+      parent: f.parent,
+      name: f.name,
+      mime: "application/octet-stream",
+      data: fileBlob,
+      size: f.size,
+      updatedAt: Date.now()
+    });
+
+    const low = f.name.toLowerCase();
+    if (!kernelPath && (low.includes("vmlinuz") || low.includes("kernel"))) kernelPath = f.path;
+    if (!initrdPath && (low.includes("initramfs") || low.includes("initrd"))) initrdPath = f.path;
+
+    setProgress((doneBytes / totalBytes) * 100, `Saved ${f.name} (${i + 1}/${files.length})`);
+    await yieldUI();
+  }
+
+  const temuCfg = {
+    version: 1,
+    machine: "riscv64",
+    memory_size: prefs.ramMb,
+    bios: "bbl64.bin",
+    kernel: kernelPath || "kernel-riscv64.bin",
+    initrd: initrdPath || null,
+    cmdline: "console=hvc0 root=/dev/vda rw",
+    drive0: { file: "root-riscv64.bin" },
+    eth0: { driver: "user" }
+  };
+
+  const cfgText = JSON.stringify(temuCfg, null, 2);
+  await idbPut("vfs", {
+    path: "/iso_out/tinyemu.cfg",
+    type: "file",
+    parent: "/iso_out",
+    name: "tinyemu.cfg",
+    mime: "application/json",
+    data: cfgText,
+    size: cfgText.length,
+    updatedAt: Date.now()
+  });
+
+  setProgress(100, `Done! Extracted ${files.length} files → /iso_out/`);
+  pctEl.textContent = "DONE";
+  pctEl.classList.add("ok");
+  termLog(`[conv] Finished! Open /iso_out/ in VFS File Explorer.`);
+  termLog(`[conv] Kernel detected: ${kernelPath || "none"} | Initrd: ${initrdPath || "none"}`);
+  await renderVfs();
+  await updateStorageEstimate();
+}
+
+document.getElementById("btnConvertIso").onclick = async () => {
+  if (!prefs.activeIsoId) return termLog("[conv] Select an uploaded ISO first.");
+  const rec = await idbGet("isos", prefs.activeIsoId);
+  if (!rec || !rec.blob) return termLog("[conv] Active ISO blob missing.");
+  await extractIsoChunked(rec);
+};
+
+document.getElementById("btnDownloadCfg").onclick = async () => {
+  const cfg = await idbGet("vfs", "/iso_out/tinyemu.cfg");
+  if (!cfg) return termLog("[conv] No /iso_out/tinyemu.cfg yet — run Convert Active ISO first.");
+  triggerDownload(new Blob([cfg.data], { type: "application/json" }), "tinyemu.cfg");
+};
+
+/* ---------------- Init ---------------- */
 (async () => {
   syncSliders(); await openDb(); await ensureSeedVfs(); await renderIsos(); await renderVfs();
   await refreshDiskStats(); await updateStorageEstimate(); await loadEngineManifest(); await loadActiveEngine();

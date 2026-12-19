@@ -1,9 +1,19 @@
-name: Build RV64 Wasm VM
+name: Build RV64 Wasm VM (Dual Engine)
 
 on:
   push:
     branches: ["main"]
   workflow_dispatch:
+    inputs:
+      engine:
+        description: "Which VM engine(s) to compile"
+        required: true
+        default: "both"
+        type: choice
+        options:
+          - both
+          - rv64-core
+          - tinyemu
 
 permissions:
   contents: read
@@ -16,20 +26,70 @@ jobs:
     steps:
       - uses: actions/checkout@v4
 
+      - name: Determine selected engine
+        id: sel
+        run: |
+          ENGINE="${{ github.event.inputs.engine || 'both' }}"
+          echo "engine=$ENGINE" >> "$GITHUB_OUTPUT"
+          echo "Building engine target: $ENGINE"
+
+      # -------- ENGINE 1: Handmade Rust rv64-core --------
       - name: Install Rust toolchain
+        if: steps.sel.outputs.engine == 'both' || steps.sel.outputs.engine == 'rv64-core'
         uses: dtolnay/rust-toolchain@stable
         with:
           targets: wasm32-unknown-unknown
 
       - name: Install wasm-pack
+        if: steps.sel.outputs.engine == 'both' || steps.sel.outputs.engine == 'rv64-core'
         run: cargo install wasm-pack --locked
 
       - name: Build rv64-core to Wasm
+        if: steps.sel.outputs.engine == 'both' || steps.sel.outputs.engine == 'rv64-core'
         run: |
           wasm-pack build .github/workflows/crates/rv64-core \
             --target web \
             --release \
             --out-dir "${{ github.workspace }}/web/pkg"
+
+      # -------- ENGINE 2: TinyEMU (C -> Wasm via Emscripten) --------
+      - name: Setup Emscripten SDK
+        if: steps.sel.outputs.engine == 'both' || steps.sel.outputs.engine == 'tinyemu'
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: "3.1.51"
+
+      - name: Build TinyEMU (riscvemu64-wasm)
+        if: steps.sel.outputs.engine == 'both' || steps.sel.outputs.engine == 'tinyemu'
+        continue-on-error: true
+        run: |
+          set -e
+          WORK="$RUNNER_TEMP/tinyemu-build"
+          mkdir -p "$WORK" "${{ github.workspace }}/web/tinyemu"
+          cd "$WORK"
+          curl -fsSL https://bellard.org/tinyemu/tinyemu-2019-12-21.tar.gz -o tinyemu.tar.gz
+          tar -xzf tinyemu.tar.gz
+          cd tinyemu-2019-12-21
+          make -f Makefile.js js/riscvemu64-wasm.js || make -f Makefile.js
+          cp -f js/riscvemu64-wasm.js "${{ github.workspace }}/web/tinyemu/" || true
+          cp -f js/riscvemu64-wasm.wasm "${{ github.workspace }}/web/tinyemu/" || true
+
+      # -------- Generate engine-manifest.json --------
+      - name: Write engine manifest
+        run: |
+          HAS_RV64=false
+          HAS_TEMU=false
+          [ -f "${{ github.workspace }}/web/pkg/rv64_core.js" ] && HAS_RV64=true
+          [ -f "${{ github.workspace }}/web/tinyemu/riscvemu64-wasm.js" ] && HAS_TEMU=true
+          cat <<EOF > "${{ github.workspace }}/web/engine-manifest.json"
+          {
+            "target": "${{ steps.sel.outputs.engine }}",
+            "rv64_core": $HAS_RV64,
+            "tinyemu": $HAS_TEMU,
+            "built_at": "$(date -u +"%Y-%m-%dT%H:%M:%SZ")"
+          }
+          EOF
+          cat "${{ github.workspace }}/web/engine-manifest.json"
 
       - name: Upload dist artifact
         uses: actions/upload-artifact@v4
